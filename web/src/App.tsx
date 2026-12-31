@@ -12,9 +12,10 @@ const CollectionsView = lazy(() => import('./CollectionsView').then(m => ({ defa
 const FullScreenPlayer = lazy(() => import('./FullScreenPlayer').then(m => ({ default: m.FullScreenPlayer })));
 const SmartDownloadsCard = lazy(() => import('./SmartDownloadsCard').then(m => ({ default: m.SmartDownloadsCard })));
 const PlaylistsView = lazy(() => import('./PlaylistsView').then(m => ({ default: m.PlaylistsView })));
-import { getPinnedSongIds, loadSmartSettings, recordOfflineRecent, runSmartDownloads } from './offlineDownloads';
+import { UpNextQueue } from './UpNextQueue';
+import { downloadSongAudio, getPinnedSongIds, loadOfflineMeta, loadSmartSettings, recordOfflineRecent, removeSongAudio, runSmartDownloads } from './offlineDownloads';
 import { artistMatches, groupVersions, hasGoldenNotes, versionLabel } from './storeVersions';
-import { createContext, nextTrack, peekNext, prevTrack, refreshContext, reshuffle, seekTo, type PlayContext, type PlayOrder, type PlaySource, type TrackRef } from './playContext';
+import { createContext, moveInUpNext, nextTrack, peekNext, prevTrack, refreshContext, removeFromUpNext, reshuffle, seekTo, type PlayContext, type PlayOrder, type PlaySource, type TrackRef } from './playContext';
 import { StoreRevisionDialog } from './StoreRevisionDialog';
 import { WantDialog } from './WantDialog';
 import { SongEditorModal } from './SongEditorModal';
@@ -404,10 +405,17 @@ export default function App() {
   const playQueueRef = useRef<string[]>([]);
   const [upNextOpen, setUpNextOpen] = useState(false);
   const [playerExpanded, setPlayerExpanded] = useState(false);
+  const [offlineIds, setOfflineIds] = useState<Set<string>>(() => new Set(Object.keys(loadOfflineMeta())));
+  const [sleepChoice, setSleepChoice] = useState<number | 'track' | null>(null);
+  const [sleepEndsAt, setSleepEndsAt] = useState<number | null>(null);
+  const sleepChoiceRef = useRef<number | 'track' | null>(null);
+  const [miniDrag, setMiniDrag] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const miniTouchRef = useRef<{ x: number; y: number; axis: 'x' | 'y' | null } | null>(null);
   useLayoutEffect(() => {
     continueRef.current = continuePlaying;
     playCtxRef.current = playCtx;
     playQueueRef.current = playQueue;
+    sleepChoiceRef.current = sleepChoice;
   });
   // per-song loudness offset (dB) — measured once server-side via ffmpeg
   const lufsCache = useRef(new Map<string, number | null>());
@@ -474,6 +482,9 @@ export default function App() {
     startRef.current = 0;
     setPreviewPlaying(autoplay);
     a.src = mediaUrl(s.id, 'audio');
+    // Force WebKit/iOS to reset the media pipeline cleanly when swapping src
+    // during background `ended` -> next track transitions.
+    a.load();
     // loudness normalisation — route the preview through the shared gain node
     // and aim for −16 LUFS so quiet/loud masters land at the same level
     const mix = ensurePreviewMix(a);
@@ -489,7 +500,16 @@ export default function App() {
         }).catch(() => lufsCache.current.set(s.id, null));
       }
     }
-    if (autoplay) a.play().catch(() => setPreviewPlaying(false));
+    if (autoplay) {
+      a.play().catch(() => {
+        if (previewRef.current?.id !== s.id) return;
+        const onReady = () => {
+          if (previewRef.current?.id !== s.id) return;
+          a.play().catch(() => setPreviewPlaying(false));
+        };
+        a.addEventListener('canplay', onReady, { once: true });
+      });
+    }
   };
 
   useEffect(() => {
@@ -535,6 +555,12 @@ export default function App() {
     a.addEventListener('pause', () => setPreviewPlaying(false));
     a.addEventListener('ended', () => {
       setPreviewPlaying(false);
+      if (sleepChoiceRef.current === 'track') {
+        sleepChoiceRef.current = null;
+        setSleepChoice(null);
+        setSleepEndsAt(null);
+        return;
+      }
       // continue-playing only fills after a *full* track ends naturally —
       // snippets and manual stops never advance.
       if (modeRef.current === 'full' && continueRef.current) advancePlayback();
@@ -742,6 +768,96 @@ export default function App() {
     setPlayCtx(next);
   };
 
+  const reorderAutoplay = (offset: number, dir: -1 | 1) => {
+    const ctx = playCtxRef.current;
+    if (!ctx) return;
+    const next = moveInUpNext(ctx, offset, dir);
+    if (next === ctx) return;
+    playCtxRef.current = next;
+    setPlayCtx(next);
+  };
+
+  const removeAutoplay = (trackId: string) => {
+    const ctx = playCtxRef.current;
+    if (!ctx) return;
+    const next = removeFromUpNext(ctx, trackId);
+    if (next === ctx) return;
+    playCtxRef.current = next;
+    setPlayCtx(next);
+  };
+
+  const handleSetSleep = (choice: number | 'track' | null) => {
+    setSleepChoice(choice);
+    if (typeof choice === 'number' && choice > 0) {
+      setSleepEndsAt(Date.now() + choice * 60_000);
+      showToast(`Sleep timer set for ${choice} min`);
+    } else if (choice === 'track') {
+      setSleepEndsAt(null);
+      showToast('Will pause after this song');
+    } else {
+      setSleepEndsAt(null);
+      showToast('Sleep timer cleared');
+    }
+  };
+
+  useEffect(() => {
+    if (!sleepEndsAt) return;
+    const delay = Math.max(0, sleepEndsAt - Date.now());
+    const id = window.setTimeout(() => {
+      audioRef.current?.pause();
+      setSleepChoice(null);
+      setSleepEndsAt(null);
+      showToast('Sleep timer paused playback');
+    }, delay);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sleepEndsAt]);
+
+  const sleepLabel = sleepChoice === 'track'
+    ? 'End of track'
+    : typeof sleepChoice === 'number'
+      ? `${sleepChoice}m`
+      : null;
+
+  const handleShowOutput = () => {
+    const a = audioRef.current as (HTMLAudioElement & {
+      webkitShowPlaybackTargetPicker?: () => void;
+      remote?: { prompt?: () => Promise<void> };
+    }) | null;
+    if (a?.webkitShowPlaybackTargetPicker) {
+      a.webkitShowPlaybackTargetPicker();
+      return;
+    }
+    if (a?.remote?.prompt) {
+      a.remote.prompt().catch(() => showToast('No external audio outputs available.'));
+      return;
+    }
+    showToast('Output picker requires Safari / AirPlay or a supported browser.');
+  };
+
+  const toggleSongOffline = (song: Song) => {
+    if (offlineIds.has(song.id)) {
+      removeSongAudio(song.id)
+        .then(() => {
+          setOfflineIds(new Set(Object.keys(loadOfflineMeta())));
+          showToast(`Removed offline copy of ${song.title}`);
+        })
+        .catch(() => showToast('Could not remove offline copy.'));
+    } else {
+      showToast(`Downloading ${song.title}…`);
+      downloadSongAudio(song, 'manual')
+        .then(entry => {
+          if (entry) {
+            setOfflineIds(new Set(Object.keys(loadOfflineMeta())));
+            showToast(`Saved ${song.title} for offline`);
+          } else {
+            showToast('Offline download unavailable.');
+          }
+        })
+        .catch(() => showToast('Offline download failed.'));
+    }
+  };
+
   // Persist the queue/context so a reload resumes the same playback plan;
   // the restored context is reconciled against the live library on load.
   useEffect(() => {
@@ -749,6 +865,7 @@ export default function App() {
     localStorage.setItem('uq-play-context', JSON.stringify(playCtx));
   }, [playQueue, playCtx]);
   // Reconcile a restored context once the library arrives.
+  // Never wipe playCtx when a transient/partial `songs` list fails to match any snapshot track.
   useEffect(() => {
     const ctx = playCtxRef.current;
     if (!ctx || !songs.length) return;
@@ -756,7 +873,7 @@ export default function App() {
       .map(t => songOf(t.id))
       .filter((s): s is Song => !!s)
       .map(s => ({ id: s.id, artist: s.artist }));
-    if (live.length === ctx.snapshot.length) return;
+    if (!live.length || live.length === ctx.snapshot.length) return;
     const next = refreshContext(ctx, live);
     playCtxRef.current = next;
     setPlayCtx(next);
@@ -1457,7 +1574,7 @@ export default function App() {
           <span className="spinner" /> Reconnecting…{localStorage.getItem('uq-offline-mode') === '1' ? ' cached songs shown' : ''}
         </div>
       )}
-      <main className="main" ref={mainRef}
+      <main className={`main${preview && preview.hasAudio ? ' has-mini-player' : ''}`} ref={mainRef}
         onScroll={e => setMainScrolled((e.target as HTMLElement).scrollTop > 600)}
         onTouchStart={e => {
           if ((e.currentTarget as HTMLElement).scrollTop <= 0) pullStart.current = e.touches[0].clientY;
@@ -1701,42 +1818,72 @@ export default function App() {
 
       {preview && preview.hasAudio && (() => {
         const upNextList = (
-          <div className="mp-upnext">
-            {playQueue.length > 0 && (
-              <>
-                <div className="mp-upnext-head">Queued</div>
-                {playQueue.map((id, i) => {
-                  const s = songs.find(x => x.id === id);
-                  return (
-                    <div className="mp-upnext-row" key={`${id}-${i}`}>
-                      <span className="grow">{s ? `${s.title} — ${s.artist}` : id}</span>
-                      <button type="button" className="icon-btn" disabled={i === 0} title="Move up" onClick={() => reorderPlayQueue(i, -1)}><i className="bi bi-chevron-up" /></button>
-                      <button type="button" className="icon-btn" disabled={i === playQueue.length - 1} title="Move down" onClick={() => reorderPlayQueue(i, 1)}><i className="bi bi-chevron-down" /></button>
-                      <button type="button" className="icon-btn" title="Remove" onClick={() => removeFromPlayQueue(i)}><i className="bi bi-x" /></button>
-                    </div>
-                  );
-                })}
-              </>
-            )}
-            {playCtx && (
-              <>
-                <div className="mp-upnext-head">Autoplay — {playCtx.source.label}</div>
-                {peekNext(playCtx, 20).map(t => {
-                  const s = songs.find(x => x.id === t.id);
-                  return <div className="mp-upnext-row muted" key={t.id}><span className="grow">{s ? `${s.title} — ${s.artist}` : t.id}</span></div>;
-                })}
-              </>
-            )}
-          </div>
+          <UpNextQueue
+            songs={songs}
+            playQueue={playQueue}
+            playCtx={playCtx}
+            onReorderQueue={reorderPlayQueue}
+            onRemoveQueue={removeFromPlayQueue}
+            onReorderAutoplay={reorderAutoplay}
+            onRemoveAutoplay={removeAutoplay}
+            onPlaySong={s => playFromStart(s)}
+          />
         );
         const hasQ = playCtx != null || playQueue.length > 0;
         const qCount = playQueue.length + (playCtx ? peekNext(playCtx, 20).length : 0);
+        const pct = previewDur > 0 ? Math.min(100, (Math.min(previewTime, previewDur) / previewDur) * 100) : 0;
+        const onMpTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+          if ((e.target as HTMLElement)?.closest('button')) return;
+          miniTouchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, axis: null };
+        };
+        const onMpTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+          const st = miniTouchRef.current;
+          if (!st) return;
+          const dx = e.touches[0].clientX - st.x;
+          const dy = e.touches[0].clientY - st.y;
+          if (!st.axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+            st.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+          }
+          if (st.axis === 'x') setMiniDrag({ x: Math.max(-100, Math.min(100, dx)), y: 0 });
+          else if (st.axis === 'y') setMiniDrag({ x: 0, y: Math.max(-60, Math.min(80, dy)) });
+        };
+        const onMpTouchEnd = () => {
+          const st = miniTouchRef.current;
+          const { x, y } = miniDrag;
+          miniTouchRef.current = null;
+          setMiniDrag({ x: 0, y: 0 });
+          if (!st?.axis) return;
+          if (st.axis === 'y') {
+            if (y < -36) setPlayerExpanded(true);
+            else if (y > 48) stopPreview();
+          } else if (st.axis === 'x') {
+            if (x < -55 && hasQ) advancePlayback();
+            else if (x > 55 && playCtx && playCtx.cursor > 0) previousPlayback();
+          }
+        };
+        const goToSource = () => {
+          setPlayerExpanded(false);
+          if (!playCtx) { setTab('songs'); return; }
+          if (playCtx.source.kind === 'artist') setArtistView(playCtx.source.id);
+          else if (playCtx.source.kind === 'playlist') setTab('playlists');
+          else if (playCtx.source.kind === 'collection') setTab('collections');
+          else setTab('songs');
+        };
+        const mpStyle = (miniDrag.x || miniDrag.y)
+          ? { transform: `translate(${miniDrag.x}px, ${miniDrag.y}px)`, transition: 'none' }
+          : undefined;
         return (
           <>
-            <div className="mini-player">
-              <div className="mp-top">
-                <span className="mp-label"><i className="bi bi-earbuds" /> {playerMode === 'full' ? 'Playing' : 'Preview'}</span>
-                <span className="mp-time">{fmtTime(previewTime)} / {fmtTime(previewDur)}</span>
+            <div
+              className="mini-player"
+              style={mpStyle}
+              onTouchStart={onMpTouchStart}
+              onTouchMove={onMpTouchMove}
+              onTouchEnd={onMpTouchEnd}
+              onTouchCancel={onMpTouchEnd}
+            >
+              <div className="mp-progress-line" aria-hidden="true">
+                <i style={{ width: `${pct}%` }} />
               </div>
               <div className="mp-row">
                 <div className="mp-thumb" role="button" tabIndex={0} aria-label="Open full-screen player"
@@ -1751,49 +1898,15 @@ export default function App() {
                   <div className="mp-title">{preview.title}</div>
                   <div className="mp-artist">{preview.artist}</div>
                 </div>
-                {previewPlaying && <span className="eq"><i /><i /><i /></span>}
-                {hasQ && (
-                  <button className="mp-btn mp-prev" onClick={previousPlayback} disabled={!playCtx || playCtx.cursor <= 0} title="Previous">
-                    <i className="bi bi-skip-backward-fill" />
-                  </button>
-                )}
-                <button className="mp-btn" onClick={togglePlayPause}>
+                <button className="mp-btn" onClick={togglePlayPause} aria-label={previewPlaying ? 'Pause' : 'Play'}>
                   <i className={`bi ${previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
                 </button>
                 {hasQ && (
-                  <button className="mp-btn" onClick={advancePlayback} title="Next">
+                  <button className="mp-btn" onClick={advancePlayback} title="Next" aria-label="Next">
                     <i className="bi bi-skip-forward-fill" />
                   </button>
                 )}
-                <button className="mp-btn mp-expand" onClick={() => setPlayerExpanded(true)} title="Expand player" aria-label="Expand player">
-                  <i className="bi bi-chevron-up" />
-                </button>
-                <button className="mp-btn" onClick={stopPreview} title="Close player" aria-label="Close player"><i className="bi bi-x-lg" /></button>
               </div>
-              <input className="mp-scrub" type="range" min={0} max={previewDur || 0.1} step={0.1}
-                value={Math.min(previewTime, previewDur)} onChange={e => seekPlayer(parseFloat(e.target.value))} />
-              {continuePlaying && hasQ && (
-                <div className="mp-ctrl">
-                  {playCtx && (
-                    <>
-                      <button type="button" className={`mp-chip${playCtx.order === 'shuffle' ? ' active' : ''}`}
-                        title={playCtx.order === 'shuffle' ? 'Shuffle on — play in order' : 'In order — shuffle'} onClick={togglePlayOrder}>
-                        <i className={`bi ${playCtx.order === 'shuffle' ? 'bi-shuffle' : 'bi-list-ol'}`} />
-                      </button>
-                      <button type="button" className={`mp-chip${playCtx.repeat !== 'off' ? ' active' : ''}`}
-                        title={`Repeat: ${playCtx.repeat}`} onClick={cycleRepeat}>
-                        <i className={`bi ${playCtx.repeat === 'one' ? 'bi-repeat-1' : 'bi-repeat'}`} />
-                      </button>
-                    </>
-                  )}
-                  <button type="button" className="mp-source" onClick={() => setUpNextOpen(v => !v)}>
-                    <i className="bi bi-music-note-list" />
-                    {playCtx ? `Playing from ${playCtx.source.label}` : 'Play queue'} · {qCount} up next
-                    <i className={`bi ${upNextOpen ? 'bi-chevron-down' : 'bi-chevron-up'}`} />
-                  </button>
-                </div>
-              )}
-              {continuePlaying && upNextOpen && hasQ && upNextList}
             </div>
             {playerExpanded && (
               <Suspense fallback={null}>
@@ -1811,6 +1924,8 @@ export default function App() {
                   placeholder={coverPh(cleanName(preview.artist) || preview.title)}
                   fmtTime={fmtTime}
                   queueNode={upNextList}
+                  isOffline={offlineIds.has(preview.id)}
+                  sleepLabel={sleepLabel}
                   onClose={() => setPlayerExpanded(false)}
                   onTogglePlay={togglePlayPause}
                   onPrev={previousPlayback}
@@ -1821,14 +1936,25 @@ export default function App() {
                   onCycleRepeat={cycleRepeat}
                   onOpenDetails={() => { setPlayerExpanded(false); ensureName(); setSelected(preview); }}
                   onOpenArtist={() => { setPlayerExpanded(false); setArtistView(preview.artist); }}
+                  onGoToSource={goToSource}
+                  onGoToAlbum={() => { setPlayerExpanded(false); setTab('albums'); }}
+                  onPlayNext={() => {
+                    enqueuePlayback(preview.id, true);
+                    showToast(`${preview.title} will play next.`);
+                  }}
                   onAddQueue={() => {
                     api.queueAddBulk([preview.id])
-                      .then(r => showToast(r.added ? `${preview.title} added to the queue.` : 'Already queued.'))
+                      .then(r => showToast(r.added ? `${preview.title} added to the Sing queue.` : 'Already in Sing queue.'))
                       .catch(e => showToast((e as Error).message));
                   }}
+                  onToggleOffline={() => toggleSongOffline(preview)}
+                  onSetSleep={handleSetSleep}
+                  onOpenStudio={() => { setPlayerExpanded(false); setStudioView({ dash: false, songId: preview.id, projectId: null }); }}
+                  onShowOutput={handleShowOutput}
                   onMoreActions={() => { setPlayerExpanded(false); setLpSong(preview); }}
                   fav={favorites.has(preview.id)}
                   onToggleFav={() => toggleFav(preview.id)}
+                  onToast={showToast}
                 />
               </Suspense>
             )}
@@ -1902,7 +2028,7 @@ export default function App() {
         </div>
       )}
 
-      <div className="fab-row">
+      <div className={`fab-row${preview && preview.hasAudio ? ' with-player' : ''}`}>
         {labs.enabled && labs.remote ? (
           <div className="remote-wrap">
             {party?.autoplayNext && <AutoplayCountdown next={party.autoplayNext} songs={songs} />}
@@ -1921,9 +2047,10 @@ export default function App() {
                   <i className="bi bi-stop-fill" /></button>
               </div>
               {rouletteFab}
-              <button className="queue-fab" onClick={() => setQueueOpen(true)}>
-                <i className="bi bi-music-note-list" />
-                Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
+              <button className="queue-fab" onClick={() => setQueueOpen(true)} aria-label="Sing queue">
+                <i className="bi bi-mic-fill" />
+                <span>Sing queue</span>
+                {party && party.queue.length > 0 && <span className="queue-fab-badge">{party.queue.length}</span>}
               </button>
             </div>
           </div>
@@ -1932,9 +2059,10 @@ export default function App() {
             {party?.autoplayNext && <AutoplayCountdown next={party.autoplayNext} songs={songs} />}
             {npPill}
             {rouletteFab}
-            <button className="queue-fab" onClick={() => setQueueOpen(true)}>
-              <i className="bi bi-music-note-list" />
-              Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
+            <button className="queue-fab" onClick={() => setQueueOpen(true)} aria-label="Sing queue">
+              <i className="bi bi-mic-fill" />
+              <span>Sing queue</span>
+              {party && party.queue.length > 0 && <span className="queue-fab-badge">{party.queue.length}</span>}
             </button>
           </>
         )}

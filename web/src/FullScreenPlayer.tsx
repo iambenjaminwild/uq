@@ -1,7 +1,16 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { cleanName, type Song } from './api';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { api, cleanName, type Song } from './api';
+import { beatToSec } from './chartUtils';
 import type { PlayContext } from './playContext';
 import './fullscreen-player.css';
+
+type FsTab = 'artwork' | 'lyrics' | 'queue';
+
+const hiResCache = new Map<string, string[]>();
+
+function stripTitleNoise(title: string): string {
+  return title.replace(/\s*[\[(][^\])]*[\])]/g, '').replace(/\s+/g, ' ').trim();
+}
 
 export interface FullScreenPlayerProps {
   song: Song;
@@ -17,6 +26,9 @@ export interface FullScreenPlayerProps {
   placeholder: { style: CSSProperties; initials: string };
   fmtTime: (t: number) => string;
   queueNode?: ReactNode;
+  fav: boolean;
+  isOffline: boolean;
+  sleepLabel: string | null;
   onClose: () => void;
   onTogglePlay: () => void;
   onPrev: () => void;
@@ -27,44 +39,83 @@ export interface FullScreenPlayerProps {
   onCycleRepeat: () => void;
   onOpenDetails: () => void;
   onOpenArtist: () => void;
+  onGoToSource: () => void;
+  onGoToAlbum: () => void;
+  onPlayNext: () => void;
   onAddQueue: () => void;
+  onToggleOffline: () => void;
+  onSetSleep: (choice: number | 'track' | null) => void;
+  onOpenStudio: () => void;
+  onShowOutput: () => void;
   onMoreActions: () => void;
-  fav: boolean;
   onToggleFav: () => void;
+  onToast: (msg: string) => void;
 }
 
 export function FullScreenPlayer(p: FullScreenPlayerProps) {
-  const { song, coverUrl, playing, mode, time, duration, playCtx, hasQueue, upNextCount, continuePlaying, placeholder, fmtTime, queueNode, fav } = p;
+  const { song, coverUrl, playing, time, duration, playCtx, hasQueue, upNextCount, continuePlaying, placeholder, fmtTime, queueNode, fav, isOffline, sleepLabel } = p;
+  const [tab, setTab] = useState<FsTab>('artwork');
   const [dragY, setDragY] = useState(0);
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const [queueOpen, setQueueOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [artCandidates, setArtCandidates] = useState<string[]>([]);
+  const [sleepOpen, setSleepOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [showRemaining, setShowRemaining] = useState(false);
+  const [scrubVal, setScrubVal] = useState<number | null>(null);
+  const [favPop, setFavPop] = useState(false);
+  const [lyrics, setLyrics] = useState<{ t: number; end: number; text: string }[] | null>(null);
+  const [artCandidates, setArtCandidates] = useState<string[]>(() => hiResCache.get(song.id) ?? (coverUrl ? [coverUrl] : []));
   const [artIdx, setArtIdx] = useState(0);
   const touchRef = useRef<{ x: number; y: number; t: number; onArt: boolean; axis: 'x' | 'y' | null } | null>(null);
   const queueRef = useRef<HTMLDivElement | null>(null);
-  const pct = duration > 0 ? Math.min(100, (Math.min(time, duration) / duration) * 100) : 0;
+  const lyricRowRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  const displayTime = scrubVal ?? time;
+  const pct = duration > 0 ? Math.min(100, (Math.min(displayTime, duration) / duration) * 100) : 0;
   const canPrev = !!playCtx && playCtx.cursor > 0;
   const canNext = hasQueue;
   const effCover = artCandidates[artIdx] || null;
+  const repeatMode = playCtx?.repeat ?? 'off';
 
   useEffect(() => {
+    const cached = hiResCache.get(song.id);
     const base = coverUrl ? [coverUrl] : [];
+    if (cached?.length) {
+      setArtCandidates(cached);
+      setArtIdx(0);
+      return;
+    }
     setArtCandidates(base);
     setArtIdx(0);
     let alive = true;
     const artistClean = cleanName(song.artist) || song.artist;
-    const term = encodeURIComponent(`${artistClean} ${song.title}`);
-    fetch(`https://itunes.apple.com/search?media=music&entity=song&limit=3&term=${term}`)
-      .then(r => (r.ok ? r.json() : null))
-      .then((d: { results?: { artistName?: string; trackName?: string; artworkUrl100?: string }[] } | null) => {
-        if (!alive || !d?.results?.length) return;
-        const lowA = artistClean.toLowerCase();
-        const best = d.results.find(r => r.artistName?.toLowerCase().includes(lowA)) ?? d.results[0];
-        const u = best?.artworkUrl100;
-        if (!u) return;
-        const next = [u.replace('100x100bb', '1200x1200bb'), u.replace('100x100bb', '600x600bb'), ...base];
+    const titleClean = stripTitleNoise(song.title) || song.title;
+    const fetchArt = async (query: string) => {
+      const r = await fetch(`https://itunes.apple.com/search?media=music&entity=song&limit=5&term=${encodeURIComponent(query)}`);
+      if (!r.ok) return null;
+      const d = await r.json() as { results?: { artistName?: string; trackName?: string; artworkUrl100?: string }[] };
+      const list = d?.results ?? [];
+      if (!list.length) return null;
+      const la = artistClean.toLowerCase();
+      const lt = titleClean.toLowerCase();
+      return (
+        list.find(x => x.artistName?.toLowerCase().includes(la) && x.trackName?.toLowerCase().includes(lt))
+        ?? list.find(x => x.artistName?.toLowerCase().includes(la))
+        ?? list[0]
+      )?.artworkUrl100 ?? null;
+    };
+    fetchArt(`${artistClean} ${titleClean}`)
+      .then(u => u ?? fetchArt(`${artistClean} ${song.title}`))
+      .then(u => {
+        if (!alive || !u) return;
+        const next = [
+          u.replace('100x100bb', '1200x1200bb'),
+          u.replace('100x100bb', '1000x1000bb'),
+          u.replace('100x100bb', '600x600bb'),
+          ...base,
+        ];
+        hiResCache.set(song.id, next);
         setArtCandidates(next);
         setArtIdx(0);
       })
@@ -73,21 +124,69 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   }, [song.id, song.artist, song.title, coverUrl]);
 
   useEffect(() => {
+    setLyrics(null);
+  }, [song.id]);
+
+  useEffect(() => {
+    if (tab !== 'lyrics' || lyrics !== null) return;
+    let alive = true;
+    api.songChart(song.id)
+      .then(ch => {
+        if (!alive) return;
+        const lines = ch.phrases
+          .filter(ph => ph.notes.length)
+          .map(ph => {
+            const n0 = ph.notes[0];
+            const nL = ph.notes[ph.notes.length - 1];
+            return {
+              t: beatToSec(n0.start, ch.bpm, ch.gapMs),
+              end: beatToSec(nL.start + nL.duration, ch.bpm, ch.gapMs),
+              text: ph.notes.map(n => n.text).join('').trim(),
+            };
+          })
+          .filter(l => l.text);
+        setLyrics(lines);
+      })
+      .catch(() => { if (alive) setLyrics([]); });
+    return () => { alive = false; };
+  }, [tab, song.id, lyrics]);
+
+  const activeLyricIdx = useMemo(() => {
+    if (!lyrics?.length) return -1;
+    let idx = -1;
+    for (let i = 0; i < lyrics.length; i++) {
+      if (time >= lyrics[i].t - 0.15) idx = i;
+      else break;
+    }
+    return idx;
+  }, [lyrics, time]);
+
+  useEffect(() => {
+    if (tab === 'lyrics' && activeLyricIdx >= 0) {
+      lyricRowRefs.current[activeLyricIdx]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }, [tab, activeLyricIdx]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { if (menuOpen) setMenuOpen(false); else p.onClose(); }
-      else if (e.key === 'ArrowRight' && canNext && !menuOpen) p.onNext();
+      if (e.key === 'Escape') {
+        if (infoOpen) setInfoOpen(false);
+        else if (sleepOpen) setSleepOpen(false);
+        else if (menuOpen) setMenuOpen(false);
+        else p.onClose();
+      } else if (e.key === 'ArrowRight' && canNext && !menuOpen) p.onNext();
       else if (e.key === 'ArrowLeft' && canPrev && !menuOpen) p.onPrev();
     };
     window.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
-  }, [p.onClose, p.onNext, p.onPrev, canNext, canPrev, menuOpen]);
+  }, [p.onClose, p.onNext, p.onPrev, canNext, canPrev, menuOpen, sleepOpen, infoOpen]);
 
   const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement | null;
-    if (menuOpen || t?.closest('input[type="range"]') || (queueRef.current && t?.closest('.fs-queue') && queueRef.current.scrollTop > 0)) return;
-    touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), onArt: !queueOpen && !!t?.closest('.fs-art-wrap'), axis: null };
+    if (menuOpen || infoOpen || sleepOpen || t?.closest('input[type="range"]') || (tab === 'queue' && t?.closest('.upq-swipe-wrap')) || (queueRef.current && t?.closest('.fs-queue,.fs-lyrics') && queueRef.current.scrollTop > 0)) return;
+    touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), onArt: tab === 'artwork' && !!t?.closest('.fs-art-wrap'), axis: null };
     setDragging(true);
   };
   const onTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -121,11 +220,35 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
     } else setDragY(0);
   };
 
+  const handleFav = () => {
+    p.onToggleFav();
+    setFavPop(true);
+    window.setTimeout(() => setFavPop(false), 320);
+    p.onToast(fav ? `Removed "${song.title}" from favourites` : `Added "${song.title}" to favourites`);
+  };
+
+  const handleShare = async () => {
+    const text = `Now playing: ${song.title} — ${song.artist}`;
+    try {
+      if (navigator.share) { await navigator.share({ title: song.title, text }); return; }
+      await navigator.clipboard?.writeText(text);
+      p.onToast('Copied song info to clipboard');
+    } catch { /* cancelled */ }
+  };
+
   const opacity = Math.max(0.45, 1 - dragY / (window.innerHeight * 0.9));
   const artStyle: CSSProperties = effCover
     ? { transform: `translateX(${dragX}px) rotate(${dragX * 0.025}deg) scale(${playing ? 1 : 0.94})`, opacity: Math.max(0.55, 1 - Math.abs(dragX) / 420) }
     : { ...placeholder.style, transform: `translateX(${dragX}px) rotate(${dragX * 0.025}deg) scale(${playing ? 1 : 0.94})` };
   const act = (fn: () => void) => () => { setMenuOpen(false); fn(); };
+  const sourceLabel = playCtx ? `Playing from ${playCtx.source.label}` : (cleanName(song.artist) || 'Library');
+
+  const badges: { label: string; desc: string }[] = [];
+  if (song.lengthMs && song.lengthMs < 90_000) badges.push({ label: 'Short file', desc: 'Audio is under 90 seconds — this may be a snippet, intro, or TV edit.' });
+  if (song.duet) badges.push({ label: 'Duet', desc: 'Includes separate P1 and P2 vocal tracks for two singers.' });
+  if (song.hasVideo) badges.push({ label: 'Video', desc: 'Music video file is stored locally with this chart.' });
+  if (isOffline) badges.push({ label: 'Offline', desc: 'Saved in this device’s offline cache for playback without Wi-Fi.' });
+  if (song.genre) badges.push({ label: song.genre, desc: 'Genre tag from the song’s UltraStar chart header.' });
 
   return (
     <div
@@ -142,16 +265,35 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
           <button type="button" className="fs-icon-btn" onClick={p.onClose} aria-label="Collapse player">
             <i className="bi bi-chevron-down" />
           </button>
-          <div className="fs-head-meta">
-            <span className="fs-mode">{mode === 'full' ? 'Playing' : 'Preview'}</span>
-            <span className="fs-source">{playCtx ? playCtx.source.label : cleanName(song.artist) || 'UltraQueue'}</span>
-          </div>
-          <button type="button" className="fs-icon-btn" onClick={() => setMenuOpen(v => !v)} aria-label="More options">
+          <button type="button" className="fs-source-chip" onClick={p.onGoToSource} title="Jump to list">
+            <span>{sourceLabel}</span>
+            <i className="bi bi-chevron-right" />
+          </button>
+          <button type="button" className="fs-icon-btn" onClick={() => setMenuOpen(true)} aria-label="More options">
             <i className="bi bi-three-dots-vertical" />
           </button>
         </header>
 
-        {!queueOpen ? (
+        <div className="fs-seg" role="tablist" aria-label="Player view">
+          {([
+            ['artwork', 'Artwork'],
+            ['lyrics', 'Lyrics'],
+            ['queue', `Up next${upNextCount > 0 ? ` (${upNextCount})` : ''}`],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              className={`fs-seg-btn${tab === id ? ' active' : ''}`}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'artwork' && (
           <div className="fs-art-wrap">
             <div className={`fs-art${playing ? ' is-playing' : ''}${dragX !== 0 ? ' is-swiping' : ''}`} style={artStyle}>
               {effCover ? (
@@ -162,7 +304,24 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
               )}
             </div>
           </div>
-        ) : (
+        )}
+        {tab === 'lyrics' && (
+          <div className="fs-lyrics" ref={queueRef}>
+            {lyrics === null && <div className="fs-queue-empty muted small">Loading lyrics…</div>}
+            {lyrics?.length === 0 && <div className="fs-queue-empty muted small">No timed lyrics available for this song.</div>}
+            {lyrics && lyrics.length > 0 && lyrics.map((l, i) => (
+              <div
+                key={i}
+                ref={el => { lyricRowRefs.current[i] = el; }}
+                className={`fs-lyric-line${i === activeLyricIdx ? ' active' : i < activeLyricIdx ? ' past' : ''}`}
+                onClick={() => p.onSeek(Math.max(0, l.t))}
+              >
+                {l.text}
+              </div>
+            ))}
+          </div>
+        )}
+        {tab === 'queue' && (
           <div className="fs-queue" ref={queueRef}>{queueNode}</div>
         )}
 
@@ -173,18 +332,39 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
               {song.artist} <i className="bi bi-chevron-right" />
             </button>
           </div>
-          <button type="button" className={`fs-icon-btn fs-fav-btn${fav ? ' active' : ''}`}
+          <button type="button" className={`fs-icon-btn fs-fav-btn${fav ? ' active' : ''}${favPop ? ' is-pop' : ''}`}
             aria-label={fav ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={fav}
-            onClick={p.onToggleFav}>
+            onClick={handleFav}>
             <i className={`bi ${fav ? 'bi-heart-fill' : 'bi-heart'}`} />
           </button>
         </div>
 
         <div className="fs-progress">
-          <input className="fs-scrub" type="range" aria-label="Seek position" min={0} max={duration || 0.1} step={0.1}
-            value={Math.min(time, duration)} style={{ '--fs-pct': `${pct}%` } as CSSProperties}
-            onChange={e => p.onSeek(parseFloat(e.target.value))} />
-          <div className="fs-times"><span>{fmtTime(time)}</span><span>{fmtTime(duration)}</span></div>
+          <div className="fs-scrub-wrap">
+            {scrubVal !== null && (
+              <div className="fs-time-bubble" style={{ left: `${pct}%` }}>{fmtTime(scrubVal)}</div>
+            )}
+            <input
+              className="fs-scrub"
+              type="range"
+              aria-label="Seek position"
+              min={0}
+              max={duration || 0.1}
+              step={0.1}
+              value={Math.min(displayTime, duration || 0.1)}
+              style={{ '--fs-pct': `${pct}%` } as CSSProperties}
+              onInput={e => setScrubVal(parseFloat((e.target as HTMLInputElement).value))}
+              onChange={e => { const v = parseFloat(e.target.value); setScrubVal(null); p.onSeek(v); }}
+              onTouchEnd={() => { if (scrubVal !== null) { p.onSeek(scrubVal); setScrubVal(null); } }}
+              onMouseUp={() => { if (scrubVal !== null) { p.onSeek(scrubVal); setScrubVal(null); } }}
+            />
+          </div>
+          <div className="fs-times">
+            <span>{fmtTime(displayTime)}</span>
+            <button type="button" className="fs-time-toggle" onClick={() => setShowRemaining(v => !v)} title="Toggle remaining time">
+              {showRemaining ? `-${fmtTime(Math.max(0, duration - displayTime))}` : fmtTime(duration)}
+            </button>
+          </div>
         </div>
 
         <div className="fs-controls">
@@ -202,20 +382,23 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
             <i className="bi bi-skip-forward-fill" />
           </button>
           {continuePlaying && playCtx ? (
-            <button type="button" className={`fs-ctl-sub${playCtx.repeat !== 'off' ? ' active' : ''}`}
-              aria-label={`Repeat: ${playCtx.repeat}`} onClick={p.onCycleRepeat}>
-              <i className={`bi ${playCtx.repeat === 'one' ? 'bi-repeat-1' : 'bi-repeat'}`} />
+            <button type="button" className={`fs-ctl-sub fs-repeat-btn${repeatMode !== 'off' ? ' active' : ''}`}
+              aria-label={`Repeat: ${repeatMode}`} onClick={p.onCycleRepeat}>
+              <i className={`bi ${repeatMode === 'one' ? 'bi-repeat-1' : 'bi-repeat'}`} />
+              {repeatMode === 'one' && <span className="fs-repeat-badge">1</span>}
             </button>
           ) : <span className="fs-ctl-spacer" />}
         </div>
 
         <footer className="fs-foot">
-          {continuePlaying && hasQueue ? (
-            <button type="button" className={`fs-foot-btn${queueOpen ? ' active' : ''}`} onClick={() => setQueueOpen(v => !v)}>
-              <i className={`bi ${queueOpen ? 'bi-disc' : 'bi-music-note-list'}`} />
-              <span>{queueOpen ? 'Artwork' : `Up next (${upNextCount})`}</span>
+          <button type="button" className="fs-foot-btn" onClick={p.onShowOutput} aria-label="Audio output / AirPlay">
+            <i className="bi bi-broadcast-pin" /><span>Output</span>
+          </button>
+          {sleepLabel && (
+            <button type="button" className="fs-foot-btn active" onClick={() => setSleepOpen(true)}>
+              <i className="bi bi-moon-stars-fill" /><span>{sleepLabel}</span>
             </button>
-          ) : <span />}
+          )}
           <button type="button" className="fs-foot-btn" onClick={p.onStop}>
             <i className="bi bi-stop-circle" /><span>Stop</span>
           </button>
@@ -225,11 +408,58 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
       {menuOpen && (
         <div className="fs-menu-backdrop" onClick={() => setMenuOpen(false)}>
           <div className="fs-menu" role="menu" onClick={e => e.stopPropagation()}>
-            <button type="button" role="menuitem" onClick={act(p.onOpenDetails)}><i className="bi bi-info-circle" /> View / edit song</button>
+            <button type="button" role="menuitem" onClick={act(p.onPlayNext)}><i className="bi bi-skip-end-circle" /> Play next</button>
+            <button type="button" role="menuitem" onClick={act(p.onAddQueue)}><i className="bi bi-plus-circle" /> Add to Sing queue</button>
             <button type="button" role="menuitem" onClick={act(p.onOpenArtist)}><i className="bi bi-person-badge" /> Artist profile</button>
-            <button type="button" role="menuitem" onClick={act(p.onAddQueue)}><i className="bi bi-plus-circle" /> Add to queue</button>
+            {song.album && <button type="button" role="menuitem" onClick={act(p.onGoToAlbum)}><i className="bi bi-disc" /> Go to album</button>}
+            <button type="button" role="menuitem" onClick={act(p.onToggleOffline)}>
+              <i className={`bi ${isOffline ? 'bi-cloud-check-fill' : 'bi-cloud-arrow-down'}`} /> {isOffline ? 'Remove offline copy' : 'Download for offline'}
+            </button>
+            <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setSleepOpen(true); }}>
+              <i className="bi bi-moon-stars" /> Sleep timer{sleepLabel ? ` (${sleepLabel})` : ''}
+            </button>
+            <button type="button" role="menuitem" onClick={act(p.onOpenStudio)}><i className="bi bi-sliders" /> Open in Studio</button>
+            <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void handleShare(); }}><i className="bi bi-share" /> Share</button>
+            <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setInfoOpen(true); }}><i className="bi bi-info-circle" /> Song info &amp; badges</button>
+            <button type="button" role="menuitem" onClick={act(p.onOpenDetails)}><i className="bi bi-pencil-square" /> View / edit song</button>
             <button type="button" role="menuitem" onClick={act(p.onMoreActions)}><i className="bi bi-music-note-list" /> Playlist / more…</button>
             <button type="button" role="menuitem" onClick={act(p.onStop)}><i className="bi bi-stop-circle" /> Stop playback</button>
+          </div>
+        </div>
+      )}
+
+      {sleepOpen && (
+        <div className="fs-menu-backdrop" onClick={() => setSleepOpen(false)}>
+          <div className="fs-menu" role="menu" onClick={e => e.stopPropagation()}>
+            <div className="fs-menu-title">Sleep timer</div>
+            {([
+              [null, 'Off'],
+              [15, '15 minutes'],
+              [30, '30 minutes'],
+              [45, '45 minutes'],
+              [60, '1 hour'],
+              ['track', 'End of this song'],
+            ] as const).map(([val, label]) => (
+              <button key={String(val)} type="button" role="menuitem" onClick={() => { p.onSetSleep(val); setSleepOpen(false); }}>
+                <i className="bi bi-moon-stars" /> {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {infoOpen && (
+        <div className="fs-menu-backdrop" onClick={() => setInfoOpen(false)}>
+          <div className="fs-menu fs-info-sheet" role="dialog" aria-label="Song info and badges" onClick={e => e.stopPropagation()}>
+            <div className="fs-menu-title">{song.title}</div>
+            <div className="fs-info-sub">{song.artist}{song.album ? ` · ${song.album}` : ''}{song.year ? ` · ${song.year}` : ''}</div>
+            {badges.length > 0 ? badges.map(b => (
+              <div className="fs-badge-item" key={b.label}>
+                <strong>{b.label}</strong>
+                <span>{b.desc}</span>
+              </div>
+            )) : <div className="fs-info-sub">Standard karaoke track with no special warnings.</div>}
+            <button type="button" role="menuitem" onClick={() => setInfoOpen(false)}>Done</button>
           </div>
         </div>
       )}
