@@ -2036,6 +2036,31 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                 {crowdGuesses.length > 0 && (
                   <p className="muted small">👥 The crowd: {crowdHits} of {crowdGuesses.length} called the song</p>
                 )}
+                {isVip && (
+                  <div className="stage-hl-override">
+                    <div className="stage-eyebrow">HOST — OVERRULE AN ANSWER</div>
+                    {hl.teams.map(t => {
+                      const ans = r.answers[t.id];
+                      if (!ans || ans.skipped) return null;
+                      return (
+                        <div key={t.id} className="stage-hl-override-row">
+                          <span className="stage-hl-override-team" style={{ color: t.color }}>
+                            {t.name}
+                            <em className="muted"> “{ans.songGuess ?? '—'}”{ans.artistGuess ? ` / “${ans.artistGuess}”` : ''} · {ans.points.toLocaleString()} pts{ans.overridden ? ` (${ans.overridden === 'accept' ? 'accepted' : 'rejected'} by host)` : ''}</em>
+                          </span>
+                          <span className="stage-hl-override-btns">
+                            {ans.overridden !== 'accept' && (
+                              <button type="button" className="btn small" onClick={() => { void api.stageHitlistOverride(t.id, 'accept'); }}>✓ Accept</button>
+                            )}
+                            {ans.overridden !== 'reject' && ans.points > 0 && (
+                              <button type="button" className="btn small danger" onClick={() => { void api.stageHitlistOverride(t.id, 'reject'); }}>✗ Reject</button>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             ) : !myTeam ? (
               <div className="settings-card">

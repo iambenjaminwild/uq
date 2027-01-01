@@ -487,6 +487,11 @@ app.post('/api/stage/hitlist/typing', (req, res) => {
   const b = req.body ?? {};
   res.json(stageRoom.hitlistTyping(String(b.playerId ?? ''), String(b.songGuess ?? ''), String(b.artistGuess ?? '')));
 });
+app.post('/api/stage/hitlist/override', (req, res) => {
+  const verdict = req.body?.verdict === 'accept' ? 'accept' : req.body?.verdict === 'reject' ? 'reject' : null;
+  if (!verdict) return res.status(400).json({ error: 'verdict must be accept or reject' });
+  res.json(stageRoom.hitlistOverride(String(req.body?.teamId ?? ''), verdict));
+});
 app.post('/api/stage/hitlist/skip', (req, res) => {
   res.json(stageRoom.hitlistSkip(String(req.body?.playerId ?? '')));
 });

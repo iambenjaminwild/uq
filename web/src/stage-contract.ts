@@ -378,6 +378,7 @@ export interface StageHitListAnswer {
   points: number;
   /** Sing It Back bonus folded into `points` after the sing window (subset). */
   singBonus?: number;
+  overridden?: 'accept' | 'reject';
   at: number;
 }
 
