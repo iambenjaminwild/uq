@@ -12,7 +12,9 @@ import { artistGuessMatches } from './stage/util.js';
 
 export type HitListRoundKind = 'five' | 'buzzer' | 'intros' | 'chart' | 'sing';
 
-export const HITLIST_MIN_SONGS = 12;
+export const HITLIST_MIN_SONGS = 6;
+/** Libraries below this get a scaled-down show (fewer rounds, shorter rundown). */
+export const HITLIST_FULL_SONGS = 12;
 /** Max calibrated-latency credit applied to a buzz (clamps cheating/bugs). */
 export const HITLIST_MAX_LATENCY_MS = 300;
 /** Lockout after a wrong buzz-in answer before the team may buzz again. */
@@ -274,11 +276,28 @@ export function planRounds(songIds: string[], opts: { chart?: number } = {}, rng
   const take = (kind: HitListRoundKind, n: number) => {
     for (let i = 0; i < n && pool.length; i++) plan.push({ kind, songId: pool.shift()! });
   };
-  take('five', 2);
-  take('buzzer', 2);
-  take('intros', 1);
-  take('sing', 1);
-  take('chart', Math.min(opts.chart ?? 8, pool.length));
+  const size = pool.length;
+  if (size >= HITLIST_FULL_SONGS) {
+    // full show — the classic run
+    take('five', 2);
+    take('buzzer', 2);
+    take('intros', 1);
+    take('sing', 1);
+    take('chart', Math.min(opts.chart ?? 8, pool.length));
+  } else if (size >= 9) {
+    // medium shelf — one of everything, chart gets what's left
+    take('five', 1);
+    take('buzzer', 1);
+    take('intros', 1);
+    take('sing', 1);
+    take('chart', Math.min(opts.chart ?? 8, pool.length));
+  } else {
+    // small shelf — short show: buzzer + sing for drama, then the rundown
+    take('buzzer', 1);
+    take('five', 1);
+    take('sing', 1);
+    take('chart', Math.min(Math.max(2, size - 3), pool.length));
+  }
   return plan;
 }
 

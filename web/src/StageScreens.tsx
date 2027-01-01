@@ -1403,7 +1403,8 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               const teamNames = lobby.hitlistNames ?? {};
               const cols = stage?.collections ?? [];
               const activeCol = cols.find(c => c.id === stage?.carousel.collection) ?? cols[0];
-              const tooSmall = (activeCol?.songIds.length ?? 0) < 12;
+              const hlSource = stage?.settings.modeOptions?.hitlist?.source ?? '';
+              const tooSmall = !hlSource && (activeCol?.songIds.length ?? 0) < 6;
               return (
                 <>
                   <div className="stage-hl-col">
@@ -1416,14 +1417,15 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                       >
                         {cols.map(c => (
                           <option key={c.id} value={c.id}>
-                            {c.name} ({c.songIds.length}{c.songIds.length < 12 ? ' — needs 12+' : ''})
+                            {c.name} ({c.songIds.length}{c.songIds.length < 6 ? ' — too small' : ''})
                           </option>
                         ))}
                       </select>
                     ) : (
                       <strong>{activeCol?.name ?? '—'}</strong>
                     )}
-                    {tooSmall && <span className="stage-hl-warn">needs 12+ songs</span>}
+                    {tooSmall && <span className="stage-hl-warn">needs 6+ songs — or pick a quick draw</span>}
+                    {isVip && <HitListQuickSources current={hlSource} />}
                   </div>
                   <div className="stage-hl-col">
                     <span className="muted small">Teams</span>
@@ -3539,5 +3541,32 @@ function HitListPad({ songs, deadline, onSubmit, onType }: {
       {voiceHint && !speech.listening && <div className="stage-hl-voice-hint">{voiceHint}</div>}
       {speech.error === 'not-allowed' && <div className="stage-hl-voice-hint">Microphone blocked — allow mic access or type instead</div>}
     </form>
+  );
+}
+
+
+/** VIP quick draw sources for the Hit List lobby on phones — whole-library,
+ *  decade and genre cuts big enough for a game. */
+function HitListQuickSources({ current }: { current: string }) {
+  const [sources, setSources] = useState<{ id: string; name: string; songs: number }[]>([]);
+  useEffect(() => {
+    let dead = false;
+    fetch('/api/stage/hitlist/sources').then(r => r.json()).then(d => {
+      if (!dead) setSources(d.sources ?? []);
+    }).catch(() => {});
+    return () => { dead = true; };
+  }, []);
+  if (!sources.length) return null;
+  return (
+    <div className="stage-hl-modes" style={{ marginTop: 6 }} role="group" aria-label="Quick draw">
+      <button type="button" className={`stage-chip${!current ? ' active' : ''}`}
+        onClick={() => void api.stageSettings({ modeOptions: { hitlist: { source: '' } } })}>Shelf</button>
+      {sources.map(x => (
+        <button key={x.id} type="button" className={`stage-chip${current === x.id ? ' active' : ''}`}
+          onClick={() => void api.stageSettings({ modeOptions: { hitlist: { source: x.id } } })}>
+          {x.name} · {x.songs}
+        </button>
+      ))}
+    </div>
   );
 }

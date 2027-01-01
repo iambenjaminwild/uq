@@ -169,7 +169,7 @@ export interface StageModeOptions {
   medley: { songs: number; sliceSec: number; filter: string };
   finishLyric: { everyNth: number; vocals: 'mute' | 'faint'; songs: number };
   blindBars: { difficulty: 'mild' | 'standard' | 'hardcore' };
-  hitlist: { teamMode: 'solo' | 'pairs' | 'teams'; chartSongs: number };
+  hitlist: { teamMode: 'solo' | 'pairs' | 'teams'; chartSongs: number; source: string };
   battle: { voteSecs: number; optionsPerVote: number; bracketSize: number };
   singing: { difficulty: StageDifficulty; autoRotate: boolean; noFail: boolean };
 }

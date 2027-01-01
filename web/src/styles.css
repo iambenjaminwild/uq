@@ -10072,3 +10072,5 @@ html.cast-lite .fs-bg {
 .stage-hl-override-team { font-weight: 700; font-size: 13px; min-width: 0; flex: 1; }
 .stage-hl-override-team em { font-weight: 400; font-size: 12px; display: block; }
 .stage-hl-override-btns { display: flex; gap: 6px; flex-shrink: 0; }
+/* Hit List — quick draw-source picker in the game lobby */
+.stage-hl-sources { display: flex; flex-direction: column; gap: 6px; align-items: center; margin-top: 6px; }

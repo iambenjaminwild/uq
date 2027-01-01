@@ -115,7 +115,13 @@ export interface StageModeOptions {
   medley: { songs: number; sliceSec: number; filter: string };
   finishLyric: { everyNth: number; vocals: 'mute' | 'faint'; songs: number };
   blindBars: { difficulty: 'mild' | 'standard' | 'hardcore' };
-  hitlist: { teamMode: 'solo' | 'pairs' | 'teams'; chartSongs: number };
+  hitlist: {
+    teamMode: 'solo' | 'pairs' | 'teams';
+    chartSongs: number;
+    /** quick-setup draw source: '' = the shelf on the carousel, 'all' = whole
+     *  library, 'decade:1980s' / 'genre:rock' = metadata cuts */
+    source: string;
+  };
   battle: { voteSecs: number; optionsPerVote: number; bracketSize: number };
   singing: { difficulty: 'easy' | 'medium' | 'hard'; autoRotate: boolean; noFail: boolean };
 }
