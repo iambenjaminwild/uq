@@ -10,6 +10,7 @@ import {
   wizardReducer,
   type IntakeJob,
 } from './studioIntakeLogic';
+import { getStudioPreset, STUDIO_PRESETS, type StudioPresetId } from './studioPresets';
 import './studioNewProject.css';
 
 export interface StudioNewProjectProps {
@@ -38,6 +39,7 @@ export function StudioNewProject({
   const [labsAiOn, setLabsAiOn] = useState(false);
   const [aiTidyOn, setAiTidyOn] = useState(false);
   const [autoFilling, setAutoFilling] = useState(false);
+  const [presetId, setPresetId] = useState<StudioPresetId>('blank');
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const chartInputRef = useRef<HTMLInputElement>(null);
   const startedInitialRef = useRef(false);
@@ -195,6 +197,11 @@ export function StudioNewProject({
         if (Object.keys(meta).length) patch.meta = meta;
         const bpmNum = state.values.bpm ? Number(state.values.bpm) : NaN;
         if (Number.isFinite(bpmNum) && bpmNum > 40 && bpmNum < 300) patch.bpm = bpmNum;
+        const preset = getStudioPreset(presetId);
+        if (preset.duet) patch.duet = true;
+        try {
+          localStorage.setItem(`uq-studio-preset:${res.id}`, preset.id);
+        } catch { /* ignore storage errors */ }
         if (Object.keys(patch).length) {
           await api.saveStudioProject(res.id, patch).catch(() => { /* best effort */ });
         }
@@ -444,6 +451,37 @@ export function StudioNewProject({
                     )}
                   </div>
                 )}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <strong style={{ fontSize: '0.88rem' }}><i className="bi bi-sliders" /> Workflow preset</strong>
+                <div className="snw-grid">
+                  {STUDIO_PRESETS.map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="snw-card"
+                      style={{
+                        padding: '10px 12px',
+                        borderColor: presetId === p.id ? 'var(--accent, #8b5cf6)' : undefined,
+                        background: presetId === p.id ? 'rgba(139, 92, 246, 0.14)' : undefined,
+                      }}
+                      onClick={() => setPresetId(p.id)}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <i className={`bi ${p.icon}`} style={{ fontSize: '1rem' }} />
+                        <strong>{p.label}</strong>
+                      </div>
+                      <span>{p.description}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="muted small">
+                  Sets view: <strong>{getStudioPreset(presetId).view}</strong> · snap:{' '}
+                  <strong>{getStudioPreset(presetId).snap}</strong> · layout:{' '}
+                  <strong>{getStudioPreset(presetId).layout}</strong> · audio:{' '}
+                  <strong>{getStudioPreset(presetId).audioSource}</strong>
+                </div>
               </div>
 
               {folders.length > 0 && (
