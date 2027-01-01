@@ -1461,3 +1461,246 @@ button.fs-lyric-line.active {
   }
 }
 
+/* ---------- Round 3 calm polish (IMG_6361 feedback) ---------- */
+.fs-player {
+  height: 100dvh;
+  min-height: -webkit-fill-available;
+  background: #14101d;
+}
+/* Cover-tinted blur fills edge-to-edge including under the iOS home indicator */
+.fs-bg {
+  inset: -64px;
+  filter: blur(64px) saturate(1.45) brightness(0.56);
+  transform: scale(1.18);
+}
+.fs-bg-scrim {
+  background: linear-gradient(
+    180deg,
+    rgba(10, 8, 18, 0.36) 0%,
+    rgba(10, 8, 18, 0.48) 52%,
+    rgba(10, 8, 18, 0.72) 100%
+  );
+}
+
+/* Plain header icons & borderless centred source text (no pills or filled circles) */
+.fs-icon-btn {
+  background: transparent;
+  border: 0;
+  color: rgba(255, 255, 255, 0.92);
+}
+.fs-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.fs-source-chip {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 6px 8px;
+  color: rgba(255, 255, 255, 0.92);
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+.fs-source-chip:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Higher inactive tab contrast & full-width underline */
+.fs-seg {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+}
+.fs-seg-btn {
+  color: rgba(255, 255, 255, 0.8);
+}
+.fs-seg-btn.active::after {
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  border-radius: 0;
+}
+
+/* Cover aligned flush to the content column with no faint outer box behind art */
+.fs-art.has-cover {
+  background: transparent;
+}
+@supports (width: 100cqmin) {
+  .fs-art {
+    width: min(100cqw, 100cqh);
+    height: min(100cqw, 100cqh);
+    max-width: min(100cqw, 100cqh);
+    max-height: min(100cqw, 100cqh);
+  }
+}
+@media (orientation: portrait) and (max-width: 767px) {
+  .fs-inner {
+    gap: 8px;
+    padding-top: calc(4px + env(safe-area-inset-top, 0px));
+    padding-left: 20px;
+    padding-right: 20px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .fs-body {
+    gap: 10px;
+  }
+  .fs-col-media {
+    gap: 10px;
+  }
+  .fs-col-controls {
+    width: 100%;
+    gap: 4px;
+  }
+  .fs-ctl-play {
+    width: 64px;
+    height: 64px;
+  }
+  .fs-art {
+    max-width: 100%;
+    max-height: 100%;
+  }
+  @supports (width: 100cqmin) {
+    .fs-art {
+      width: min(100cqw, 100cqh);
+      height: min(100cqw, 100cqh);
+      max-width: min(100cqw, 100cqh);
+      max-height: min(100cqw, 100cqh);
+    }
+  }
+}
+
+/* Plain heart button (no circle fill) */
+.fs-fav-btn.active {
+  background: transparent;
+  color: #fb7185;
+}
+
+/* Optional subtle single-line synced lyric preview beneath artist */
+.fs-lyric-preview {
+  display: block;
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font: 500 0.85rem/1.3 inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fs-lyric-preview:hover {
+  color: #fff;
+}
+
+/* Full-width rounded-rectangle Sing button & quiet muted metadata */
+.fs-sing-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  margin-top: 2px;
+}
+.fs-sing-btn {
+  width: 100%;
+  justify-content: center;
+  border-radius: 12px;
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(124, 58, 237, 0.28);
+}
+.fs-meta-line {
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 20px;
+}
+.fs-q-btn {
+  min-height: 24px;
+  padding: 0;
+  font: 500 0.78rem/1.2 inherit;
+  color: rgba(255, 255, 255, 0.64);
+}
+.fs-q-btn.practice {
+  color: var(--fs-accent-text);
+}
+
+/* Exact ~16px rhythm before scrubber & tall 44px touch target */
+.fs-progress {
+  margin-top: 12px;
+}
+.fs-scrub-wrap {
+  padding: 0;
+}
+.fs-scrub {
+  height: 44px;
+  margin: -14px 0 -12px;
+  background: transparent;
+}
+.fs-scrub::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--fs-accent) var(--fs-pct, 0%), rgba(255, 255, 255, 0.3) var(--fs-pct, 0%));
+}
+.fs-scrub::-webkit-slider-thumb {
+  margin-top: -6px;
+}
+.fs-scrub::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--fs-accent) var(--fs-pct, 0%), rgba(255, 255, 255, 0.3) var(--fs-pct, 0%));
+}
+.fs-time-bubble {
+  top: -28px;
+}
+
+/* Plain shuffle & repeat icons with subtle active purple dot indicator */
+.fs-ctl-sub {
+  position: relative;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.78);
+}
+.fs-ctl-sub:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.fs-ctl-sub.active {
+  background: transparent;
+  color: var(--fs-accent-text);
+}
+.fs-ctl-sub.active::after {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: var(--fs-accent-text);
+}
+
+/* Higher-contrast stateful 2-line bottom tool row */
+.fs-foot {
+  padding-top: 6px;
+  padding-bottom: 2px;
+}
+.fs-foot-btn {
+  gap: 3px;
+  padding: 6px 4px;
+  min-height: 54px;
+  color: rgba(255, 255, 255, 0.88);
+}
+.fs-foot-lbl {
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.fs-foot-sub {
+  font-size: 0.66rem;
+  font-weight: 500;
+  line-height: 1.1;
+  color: rgba(255, 255, 255, 0.68);
+}
+.fs-foot-btn.active .fs-foot-sub {
+  color: var(--fs-accent-text);
+}
