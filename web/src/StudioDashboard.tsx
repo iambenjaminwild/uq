@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl } from './api';
 import { loadMetrics, markImport } from './studioMetrics';
-import type { AudioStatus, BackgroundStatus, Playlist, Song, SongFileEntry, SongHealthReport, SongHealthRow, SongIssueId, StudioProjectSummary, VideoStatus } from './api';
+import type { AudioStatus, BackgroundStatus, FolderNode, FolderTree, Playlist, Song, SongFileEntry, SongHealthReport, SongHealthRow, SongIssueId, StudioProjectSummary, VideoStatus } from './api';
 import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
 import type { StudioDraft } from './studioLogic';
 import { idbAll, idbDel } from './studioDb';
@@ -1239,6 +1239,65 @@ const mediaFilterTest = (s: Song, f: MediaFilter): boolean =>
     : f === 'no-bg' ? !s.hasBackground
     : true;
 
+/** Recursive folder tree for the media manager's file-manager pane —
+ *  organizational folders only (song folders are items in the listing).
+ *  Every node is a drop target for song drags. */
+function FolderTreeRows({ node, depth, sel, open, dropTarget, onSelect, onToggle, onDropSong, onDragState }: {
+  node: FolderNode;
+  depth: number;
+  sel: string;
+  open: Set<string>;
+  dropTarget: string | null;
+  onSelect: (path: string) => void;
+  onToggle: (path: string) => void;
+  onDropSong: (songId: string, target: string) => void;
+  onDragState: (path: string | null) => void;
+}) {
+  const isOpen = open.has(node.path);
+  const isSel = sel === node.path;
+  return (
+    <>
+      <div
+        className={`studio-fm-tnode${isSel ? ' sel' : ''}${dropTarget === node.path ? ' drop' : ''}`}
+        style={{ paddingLeft: 6 + depth * 14 }}
+        onDragOver={e => {
+          if (!e.dataTransfer.types.includes('application/x-uq-song')) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (dropTarget !== node.path) onDragState(node.path);
+        }}
+        onDragLeave={() => { if (dropTarget === node.path) onDragState(null); }}
+        onDrop={e => {
+          const id = e.dataTransfer.getData('application/x-uq-song');
+          onDragState(null);
+          if (!id) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onDropSong(id, node.path);
+        }}
+      >
+        {node.children.length ? (
+          <button type="button" className="studio-fm-tcaret" aria-label={isOpen ? 'Collapse folder' : 'Expand folder'}
+            onClick={() => onToggle(node.path)}>
+            <i className={`bi ${isOpen ? 'bi-chevron-down' : 'bi-chevron-right'}`} />
+          </button>
+        ) : <span className="studio-fm-tcaret" />}
+        <button type="button" className="studio-fm-tname"
+          onClick={() => { onSelect(node.path); if (node.children.length && !isOpen) onToggle(node.path); }}>
+          <i className={`bi ${isSel ? 'bi-folder2-open' : 'bi-folder-fill'}`} />
+          <span className="studio-fm-tlabel">{node.name}</span>
+        </button>
+        {node.songs > 0 && <span className="studio-fm-tcount" title={`${node.songs} song${node.songs === 1 ? '' : 's'} directly inside`}>{node.songs}</span>}
+      </div>
+      {isOpen && node.children.map(k => (
+        <FolderTreeRows key={k.path} node={k} depth={depth + 1}
+          sel={sel} open={open} dropTarget={dropTarget}
+          onSelect={onSelect} onToggle={onToggle} onDropSong={onDropSong} onDragState={onDragState} />
+      ))}
+    </>
+  );
+}
+
 /** Catalog-wide media inventory — per-song asset coverage, fetch queues,
  *  bulk fills, and orphan-folder cleanup. The Studio-side media manager. */
 function MediaTab({ songs }: { songs: Song[] }) {
@@ -1252,10 +1311,14 @@ function MediaTab({ songs }: { songs: Song[] }) {
   const [note, setNote] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [filesSong, setFilesSong] = useState<Song | null>(null);
+  const [treeData, setTreeData] = useState<FolderTree | null>(null);
+  const [selFolder, setSelFolder] = useState('');
+  const [openFolders, setOpenFolders] = useState<Set<string>>(() => new Set(['']));
+  const [dropFolder, setDropFolder] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    Promise.all([api.libraryAudio(), api.libraryVideos(), api.libraryBackgrounds(), api.libraryHealth()])
-      .then(([a, v, b, h]) => { setAudio(a); setVideo(v); setBgs(b); setHealth(h); })
+    Promise.all([api.libraryAudio(), api.libraryVideos(), api.libraryBackgrounds(), api.libraryHealth(), api.libraryFolders()])
+      .then(([a, v, b, h, f]) => { setAudio(a); setVideo(v); setBgs(b); setHealth(h); setTreeData(f); })
       .catch(e => setErr((e as Error).message));
   }, []);
   useEffect(load, [load]);
@@ -1294,14 +1357,82 @@ function MediaTab({ songs }: { songs: Song[] }) {
     } catch (e) { setErr((e as Error).message); } finally { setBusyKey(null); }
   };
 
+  /** The organizational folder a song lives in — parent of its own folder.
+   *  '' = the songs root. */
+  const parentOf = (p: string) => {
+    const rel = p.replace(/^\//, '');
+    return rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+  };
+
+  // A media filter or a search scans the whole library (the folder pane is
+  // browsing context, not a cage); plain browsing shows the folder's songs.
+  const globalView = filter !== 'all' || !!q.trim();
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return songs
       .filter(s => mediaFilterTest(s, filter))
       .filter(s => !needle || `${s.artist} ${s.title}`.toLowerCase().includes(needle))
+      .filter(s => globalView || parentOf(s.path) === selFolder)
       .sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title))
       .slice(0, 400);
-  }, [songs, filter, q]);
+  }, [songs, filter, q, selFolder, globalView]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const folderErr = (e: unknown) => setErr((e as Error).message);
+
+  const mkFolder = () => {
+    const name = window.prompt('New folder name', 'New folder');
+    if (!name?.trim()) return;
+    if (/[/\\]/.test(name)) { setErr('Folder names cannot contain slashes.'); return; }
+    setErr(''); setNote('');
+    const path = selFolder ? `${selFolder}/${name.trim()}` : name.trim();
+    api.createFolder(path)
+      .then(r => { setTreeData({ root: r.root, tree: r.tree }); setOpenFolders(o => new Set([...o, selFolder])); setNote(`Created folder “${name.trim()}”`); })
+      .catch(folderErr);
+  };
+
+  const renameSelFolder = () => {
+    if (!selFolder || !treeData) return;
+    const cur = selFolder.slice(selFolder.lastIndexOf('/') + 1);
+    const name = window.prompt('Rename folder', cur);
+    if (!name?.trim() || name.trim() === cur) return;
+    setErr(''); setNote('');
+    api.renameFolder(selFolder, name.trim())
+      .then(r => {
+        setTreeData({ root: r.root, tree: r.tree });
+        const parent = selFolder.includes('/') ? selFolder.slice(0, selFolder.lastIndexOf('/')) : '';
+        setSelFolder(parent ? `${parent}/${name.trim()}` : name.trim());
+        setNote(`Renamed to “${name.trim()}”`);
+      })
+      .catch(folderErr);
+  };
+
+  const deleteSelFolder = () => {
+    if (!selFolder) return;
+    if (!window.confirm(`Delete empty folder “${selFolder}”? Songs must be moved out first — the folder goes to the trash.`)) return;
+    setErr(''); setNote('');
+    api.deleteFolder(selFolder)
+      .then(r => {
+        setTreeData({ root: r.root, tree: r.tree });
+        const parent = selFolder.includes('/') ? selFolder.slice(0, selFolder.lastIndexOf('/')) : '';
+        setSelFolder(parent);
+        setNote('Folder moved to trash');
+      })
+      .catch(folderErr);
+  };
+
+  const moveSongTo = (songId: string, target: string) => {
+    if (busyKey) return;
+    setBusyKey(`move:${songId}`); setErr(''); setNote('');
+    api.moveSong(songId, target)
+      .then(r => {
+        setTreeData({ root: r.root, tree: r.tree });
+        if (filesSong?.id === songId) setFilesSong(null); // the id changed — inspector reopens on next pick
+        setNote(r.unchanged ? 'Already in that folder' : 'Moved — the library is refreshing');
+        load();
+      })
+      .catch(folderErr)
+      .finally(() => setBusyKey(null));
+  };
 
   const counts = useMemo(() => ({
     audio: songs.filter(s => !s.hasAudio).length,
@@ -1355,7 +1486,62 @@ function MediaTab({ songs }: { songs: Song[] }) {
           ))}
         </div>
         <div className="studio-fm">
+          <div className="studio-fm-tree" aria-label="Folders">
+            <div className="studio-fm-tree-head">
+              <strong>Folders</strong>
+              <span className="studio-fm-tree-ops">
+                <button type="button" className="icon-btn" title="New folder inside the selected one" onClick={mkFolder}>
+                  <i className="bi bi-folder-plus" />
+                </button>
+                <button type="button" className="icon-btn" title="Rename selected folder" disabled={!selFolder} onClick={renameSelFolder}>
+                  <i className="bi bi-pencil" />
+                </button>
+                <button type="button" className="icon-btn danger" title="Delete selected empty folder" disabled={!selFolder} onClick={deleteSelFolder}>
+                  <i className="bi bi-trash" />
+                </button>
+              </span>
+            </div>
+            <div className="studio-fm-tree-list">
+              {treeData ? (
+                <FolderTreeRows
+                  node={treeData.tree}
+                  depth={0}
+                  sel={selFolder}
+                  open={openFolders}
+                  dropTarget={dropFolder}
+                  onSelect={p => { setSelFolder(p); setFilter('all'); setQ(''); }}
+                  onToggle={p => setOpenFolders(o => {
+                    const next = new Set(o);
+                    if (next.has(p)) next.delete(p); else next.add(p);
+                    return next;
+                  })}
+                  onDropSong={moveSongTo}
+                  onDragState={setDropFolder}
+                />
+              ) : <div className="studio-fm-empty small"><i className="bi bi-arrow-repeat spinning" /></div>}
+            </div>
+          </div>
           <div className="studio-fm-list" role="listbox" aria-label="Song folders">
+            <div className="studio-fm-crumbs">
+              {globalView ? (
+                <span className="studio-fm-crumb cur"><i className="bi bi-search" /> {q.trim() ? `Search — “${q.trim()}”` : MEDIA_FILTERS.find(f => f.id === filter)?.label}</span>
+              ) : (
+                <>
+                  <button type="button" className={`studio-fm-crumb${selFolder === '' ? ' cur' : ''}`} onClick={() => setSelFolder('')}>
+                    <i className="bi bi-hdd-stack" /> {treeData?.root || 'Songs'}
+                  </button>
+                  {selFolder && selFolder.split('/').map((part, i, arr) => {
+                    const p = arr.slice(0, i + 1).join('/');
+                    return (
+                      <span key={p} className="studio-fm-crumb-seg">
+                        <i className="bi bi-chevron-right" />
+                        <button type="button" className={`studio-fm-crumb${p === selFolder ? ' cur' : ''}`} onClick={() => setSelFolder(p)}>{part}</button>
+                      </span>
+                    );
+                  })}
+                </>
+              )}
+            </div>
             {rows.map(s => {
               const active = filesSong?.id === s.id;
               const job = jobFor(s.id);
@@ -1365,13 +1551,19 @@ function MediaTab({ songs }: { songs: Song[] }) {
                   type="button"
                   role="option"
                   aria-selected={active}
+                  draggable
+                  onDragStart={e => {
+                    e.dataTransfer.setData('application/x-uq-song', s.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
                   className={`studio-fm-item${active ? ' active' : ''}`}
                   onClick={() => setFilesSong(s)}
+                  title={`${s.artist} — ${s.title}\n${s.path.replace(/^\//, '') || '(root)'} — drag onto a folder to move`}
                 >
                   <i className={`bi ${active ? 'bi-folder2-open' : 'bi-folder-fill'} studio-fm-item-icon`} />
                   <span className="studio-fm-item-meta">
                     <span className="studio-fm-item-title">{s.title}</span>
-                    <span className="studio-fm-item-sub">{s.artist}{job ? ` · ${job.status}…` : ''}</span>
+                    <span className="studio-fm-item-sub">{s.artist}{job ? ` · ${job.status}…` : ''}{globalView ? ` · ${parentOf(s.path) || '(root)'}` : ''}</span>
                   </span>
                   <span className="studio-fm-dots" title="Audio · Video · Cover · BG">
                     <span className={`studio-fm-dot${s.hasAudio ? ' ok' : ''}`} title={s.hasAudio ? 'Audio OK' : 'Missing audio'} />

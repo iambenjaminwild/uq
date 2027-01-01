@@ -1,5 +1,17 @@
 import { playerId, voterId, voterName } from './voter';
 
+/** File-manager folder tree for the media manager — organizational folders
+ *  only; song folders appear as items inside their parent folder. */
+export interface FolderNode {
+  name: string;
+  /** path relative to the songs root, '' for the root itself */
+  path: string;
+  /** songs directly inside this folder */
+  songs: number;
+  children: FolderNode[];
+}
+export interface FolderTree { root: string; tree: FolderNode }
+
 export interface Song {
   usdbId?: number;
   id: string;
@@ -907,6 +919,15 @@ export const api = {
     req<{ ok: boolean; queued: number }>('POST', '/api/library-backgrounds/fetch', { ids }),
   deleteOrphan: (dir: string) =>
     req<{ ok: boolean }>('POST', '/api/library-orphans/delete', { dir }),
+  libraryFolders: () => req<FolderTree>('GET', '/api/library-folders'),
+  createFolder: (path: string) =>
+    req<{ ok: boolean } & FolderTree>('POST', '/api/library-folders', { path }),
+  renameFolder: (path: string, name: string) =>
+    req<{ ok: boolean } & FolderTree>('POST', '/api/library-folders/rename', { path, name }),
+  deleteFolder: (path: string) =>
+    req<{ ok: boolean } & FolderTree>('DELETE', '/api/library-folders', { path }),
+  moveSong: (songId: string, target: string) =>
+    req<{ ok: boolean; newId: string; unchanged?: boolean } & FolderTree>('POST', '/api/library-move', { songId, target }),
   videoSearch: (id: string) =>
     req<{ results: VideoCandidate[]; current: string | null; audioSeconds: number | null }>('GET', `/api/library/${encodeURIComponent(id)}/video-search`),
   setVideo: (id: string, ytid: string, download: boolean) =>

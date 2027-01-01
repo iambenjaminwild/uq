@@ -922,6 +922,130 @@ app.post('/api/library-orphans/delete', requirePin, (req, res) => {
     res.status(500).json({ error: (e as Error).message });
   }
 });
+// ---- file-manager folder organization -----------------------------------
+// The scanner already recurses, so songs can live in any subfolder layout.
+// These routes expose the physical tree and safe folder operations for the
+// Studio media manager. Tree nodes are organizational folders only — a folder
+// that directly holds chart files IS a song folder and shows up in the
+// parent's song listing instead.
+
+interface FolderNode { name: string; path: string; songs: number; children: FolderNode[] }
+
+const FOLDER_IGNORED = new Set(['.git', '.gitignore', '.idea', '_temp', 'node_modules']);
+
+function libraryFolderTree(): { root: string; tree: FolderNode } {
+  const rootAbs = path.resolve(config.songsDir);
+  // song folders from the scan — s.path is '/rel/dir' or '/' at the root
+  const songDirs = new Map<string, number>(); // parent rel folder → song count
+  const songFolderRels = new Set<string>();
+  for (const s of library.songs) {
+    const rel = s.path.replace(/^\//, '');
+    songFolderRels.add(rel);
+    const parent = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+    songDirs.set(parent, (songDirs.get(parent) ?? 0) + 1);
+  }
+  const walk = (abs: string, rel: string, name: string): FolderNode => {
+    const node: FolderNode = { name, path: rel, songs: songDirs.get(rel) ?? 0, children: [] };
+    let entries: fs.Dirent[] = [];
+    try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch { return node; }
+    for (const e of entries) {
+      if (!e.isDirectory() || FOLDER_IGNORED.has(e.name) || e.name.startsWith('.')) continue;
+      const childRel = rel ? `${rel}/${e.name}` : e.name;
+      if (songFolderRels.has(childRel)) continue; // song folders are items, not tree nodes
+      node.children.push(walk(path.join(abs, e.name), childRel, e.name));
+    }
+    node.children.sort((a, b) => a.name.localeCompare(b.name));
+    return node;
+  };
+  return { root: path.basename(rootAbs) || 'Songs', tree: walk(rootAbs, '', path.basename(rootAbs) || 'Songs') };
+}
+
+/** Resolve a client-supplied relative folder path inside songsDir — null when
+ *  it escapes the root or carries illegal segments. '' is the root itself. */
+function folderAbs(rel: unknown): string | null {
+  const relStr = String(rel ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (relStr !== '' && relStr.split('/').some(p => !p || p === '.' || p === '..' || p.includes('\\'))) return null;
+  const abs = relStr ? path.resolve(config.songsDir, relStr) : path.resolve(config.songsDir);
+  const root = path.resolve(config.songsDir);
+  if (abs !== root && !abs.startsWith(root + path.sep)) return null;
+  return abs;
+}
+
+app.get('/api/library-folders', (_req, res) => {
+  try { res.json(libraryFolderTree()); }
+  catch (e) { res.status(500).json({ error: (e as Error).message }); }
+});
+
+app.post('/api/library-folders', requirePin, (req, res) => {
+  const abs = folderAbs(req.body?.path);
+  if (!abs) return res.status(400).json({ error: 'invalid folder path' });
+  try {
+    fs.mkdirSync(abs, { recursive: true });
+    res.json({ ok: true, ...libraryFolderTree() });
+  } catch (e) { res.status(500).json({ error: (e as Error).message }); }
+});
+
+app.post('/api/library-folders/rename', requirePin, (req, res) => {
+  const abs = folderAbs(req.body?.path);
+  const name = String(req.body?.name ?? '').trim();
+  if (!abs || abs === path.resolve(config.songsDir)) return res.status(400).json({ error: 'invalid folder' });
+  if (!name || /[/\\]/.test(name) || name.startsWith('.')) return res.status(400).json({ error: 'invalid name' });
+  if (!fs.existsSync(abs)) return res.status(404).json({ error: 'folder not found' });
+  const dest = path.join(path.dirname(abs), name);
+  if (fs.existsSync(dest)) return res.status(409).json({ error: 'a folder with that name already exists' });
+  try {
+    fs.renameSync(abs, dest);
+    library.scan(); broadcastParty();
+    io.emit('library:updated', {});
+    res.json({ ok: true, ...libraryFolderTree() });
+  } catch (e) { res.status(500).json({ error: (e as Error).message }); }
+});
+
+app.delete('/api/library-folders', requirePin, (req, res) => {
+  const abs = folderAbs(req.body?.path ?? req.query.path);
+  if (!abs || abs === path.resolve(config.songsDir)) return res.status(400).json({ error: 'invalid folder' });
+  if (!fs.existsSync(abs)) return res.status(404).json({ error: 'folder not found' });
+  // refuse when any chart file lives below — moving songs is the move route's job
+  const rootAbs = path.resolve(config.songsDir);
+  const rel = path.relative(rootAbs, abs).split(path.sep).join('/');
+  const hasSongs = library.songs.some(s => {
+    const sr = s.path.replace(/^\//, '');
+    return sr === rel || sr.startsWith(rel + '/');
+  });
+  if (hasSongs) return res.status(409).json({ error: 'folder contains songs — move them out first' });
+  try {
+    const folder = trashMove(abs, `folder-${path.basename(abs)}`);
+    state.trashMeta[folder] = { kind: 'orphan', title: path.basename(abs), artist: 'folder', dir: rel, deletedAt: Date.now() };
+    saveTrashMeta();
+    res.json({ ok: true, ...libraryFolderTree() });
+  } catch (e) { res.status(500).json({ error: (e as Error).message }); }
+});
+
+/** Move one song's folder into an organizational folder (created when
+ *  missing). The song id is path-derived, so the id changes — the response
+ *  carries the new id and clients should treat it as a fresh song. */
+app.post('/api/library-move', requirePin, (req, res) => {
+  const s = library.song(String(req.body?.songId ?? ''));
+  if (!s) return res.status(404).json({ error: 'song not found' });
+  const ult = songUltPath(s.id);
+  if (!ult) return res.status(404).json({ error: 'chart file not found' });
+  const targetAbs = folderAbs(req.body?.target ?? '');
+  if (!targetAbs) return res.status(400).json({ error: 'invalid target folder' });
+  const srcDir = path.dirname(ult);
+  if (path.dirname(srcDir) === targetAbs) return res.json({ ok: true, newId: s.id, unchanged: true, ...libraryFolderTree() });
+  const destDir = path.join(targetAbs, path.basename(srcDir));
+  if (path.resolve(destDir) === path.resolve(srcDir)) return res.json({ ok: true, newId: s.id, unchanged: true, ...libraryFolderTree() });
+  if (fs.existsSync(destDir)) return res.status(409).json({ error: `"${path.basename(srcDir)}" already exists in that folder` });
+  try {
+    fs.mkdirSync(targetAbs, { recursive: true });
+    fs.renameSync(srcDir, destDir);
+    library.scan(); broadcastParty();
+    const newId = path.relative(path.resolve(config.songsDir), path.join(destDir, path.basename(ult))).split(path.sep).join('/');
+    io.emit('library:updated', { ids: [newId] });
+    res.json({ ok: true, newId, ...libraryFolderTree() });
+  } catch (e) { res.status(500).json({ error: (e as Error).message }); }
+});
+
 app.get('/api/library/:id/video-search', async (req, res) => {
   const s = library.song(req.params.id);
   if (!s) return res.status(404).json({ error: 'not found' });

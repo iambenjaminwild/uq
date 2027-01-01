@@ -454,6 +454,11 @@ audio { width: 100%; margin: 10px 0; }
 .mp-info { flex: 1; min-width: 0; cursor: pointer; }
 .mp-title { font-weight: 600; font-size: 0.875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-artist { color: var(--muted); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-preview-badge {
+  display: inline-block; vertical-align: 2px; margin-right: 6px; padding: 1px 6px;
+  font-size: 0.625rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--accent); border: 1px solid var(--accent); border-radius: 4px;
+}
 .mp-btn {
   background: none; border: none; color: var(--text); font-size: 1.1875rem;
   width: 36px; height: 36px; border-radius: 50%; cursor: pointer; flex-shrink: 0;

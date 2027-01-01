@@ -2041,7 +2041,10 @@ export default function App() {
                 <div className="mp-info" role="button" tabIndex={0} aria-label="Open full-screen player"
                   onClick={() => setPlayerExpanded(true)}
                   onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPlayerExpanded(true); } }}>
-                  <div className="mp-title">{preview.title}</div>
+                  <div className="mp-title">
+                    {playerMode === 'snippet' && <span className="mp-preview-badge">Preview</span>}
+                    {preview.title}
+                  </div>
                   <div className="mp-artist">{preview.artist}</div>
                 </div>
                 <button className="mp-btn" onClick={togglePlayPause} aria-label={previewPlaying ? 'Pause' : 'Play'}>
