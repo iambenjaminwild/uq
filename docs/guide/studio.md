@@ -250,3 +250,12 @@ whole editor including the canvas), **default editor view**, and
   file-manager view per song: every file in the folder with size and
   kind, one-tap *tag as audio / cover / video / background*, delete
   stray files, and upload new assets (images, clips).
+
+## Access control (optional, for deployments beyond localhost)
+
+Studio routes (`/api/studio/*`) are open by default on localhost. If you expose Studio beyond your local machine, configure either or both environment variables:
+
+- `UQ_STUDIO_TOKEN` — grants the **`editor`** role (full read/write access to `/api/studio/*`).
+- `UQ_STUDIO_READONLY_TOKEN` — grants the **`viewer`** role (`GET` / `HEAD` / `OPTIONS` only; mutating requests return `403`).
+
+Clients can pass the token via `Authorization: Bearer <token>`, `x-studio-token: <token>`, or the `uq_studio_token` cookie. Cookie-authenticated mutating requests also enforce a same-origin `Origin` check or a non-empty `x-uq-csrf` header (`403` otherwise). Token comparisons use SHA-256 + `crypto.timingSafeEqual`.
