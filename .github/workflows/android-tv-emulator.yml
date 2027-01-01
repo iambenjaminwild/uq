@@ -1,0 +1,72 @@
+name: Android TV emulator smoke
+
+# Builds uqstage-tv.apk and runs D-pad focus-traversal checks on an Android TV
+# emulator. Dispatched manually or on TV Android changes.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'android/app/src/tv/**'
+      - 'android/app/src/main/**'
+      - 'android/app/build.gradle'
+      - '.github/workflows/android-tv-emulator.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  dpad-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.10'
+
+      - name: Build TV APK
+        run: gradle -p android assembleTvDebug
+
+      - name: Enable KVM for emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run D-pad focus-traversal smoke test on Android TV AVD
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: android-tv
+          arch: x86_64
+          profile: tv_1080p
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            APK=android/app/build/outputs/apk/tv/debug/app-tv-debug.apk
+            adb install -r "$APK"
+            adb shell am start -n uk.co.benjaminwild.ultraqueue.tv/uk.co.benjaminwild.ultraqueue.MainActivity
+            sleep 4
+            adb exec-out screencap -p > tv-setup-initial.png
+            # Traverse D-pad controls (focus ring must move without crashing)
+            for key in KEYCODE_DPAD_UP KEYCODE_DPAD_UP KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN; do
+              adb shell input keyevent "$key"
+              sleep 1
+            done
+            adb exec-out screencap -p > tv-setup-after-dpad.png
+            # Verify process is still alive and focused
+            adb shell pidof uk.co.benjaminwild.ultraqueue.tv
+            adb shell dumpsys window | grep -q "uk.co.benjaminwild.ultraqueue.tv"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tv-emulator-screenshots
+          path: tv-setup-*.png
+          if-no-files-found: ignore
