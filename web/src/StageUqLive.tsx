@@ -431,6 +431,7 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
 
       {uq.scene === 'intro' && (
         <div className="uqlive-scene uqlive-intro">
+          <img className="uqlive-intro-wheel" src="/stage/uqlive-wheel.webp" alt="" aria-hidden="true" />
           <div className="uqlive-intro-logo">UQ <em>LIVE!</em></div>
           <div className="uqlive-intro-sub">TONIGHT'S GAME SHOW — hosted by Tony Treble</div>
           <div className="uqlive-intro-names">

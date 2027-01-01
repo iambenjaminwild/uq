@@ -84,6 +84,15 @@
 .uqlive-scene-sub { color: rgba(255,255,255,.7); font-size: clamp(14px, 1.4vw, 19px); margin: 0; }
 
 /* intro */
+.uqlive-intro-wheel {
+  width: clamp(180px, 30vh, 340px); height: auto;
+  filter: drop-shadow(0 18px 50px rgba(0,0,0,.55)) drop-shadow(0 0 42px rgba(250,204,21,.22));
+  animation: uqlive-fade-up .8s .1s backwards, uqlive-wheel-drift 14s ease-in-out 1s infinite;
+}
+@keyframes uqlive-wheel-drift {
+  0%, 100% { transform: rotate(-4deg) scale(1); }
+  50% { transform: rotate(4deg) scale(1.03); }
+}
 .uqlive-intro-logo {
   font-size: clamp(60px, 10vw, 150px);
   font-weight: 950;
