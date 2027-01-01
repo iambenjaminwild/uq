@@ -310,7 +310,7 @@ export async function installUpdate(): Promise<{ started: boolean; error?: strin
     const check = await checkUpdates(true);
     const rel = check.latest;
     if (!rel) throw new Error('no release info from GitHub');
-    job.version = rel.tag;
+    job.version = rel.tag.replace(/^v/, '');
 
     // snapshot where we are NOW so the backup tab can roll this update back
     await recordRollbackPoint();
