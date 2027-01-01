@@ -72,7 +72,25 @@
     transition: color .15s, border-color .15s;
   }
   
-  header.hero { padding: 72px 0 32px; }
+  header.hero {
+    padding: 88px 0 68px; position: relative;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(115deg, #160b2e 0%, #331058 32%, #5c0e4a 62%, #1d0a3e 100%);
+    background-size: 280% 280%;
+    animation: heroDrift 18s ease-in-out infinite;
+  }
+  [data-theme="light"] header.hero {
+    background: linear-gradient(115deg, #f6e6ff 0%, #ffd7ef 32%, #e6d9ff 62%, #fde8f6 100%);
+    background-size: 280% 280%;
+  }
+  @keyframes heroDrift {
+    0% { background-position: 0% 45%; }
+    50% { background-position: 100% 55%; }
+    100% { background-position: 0% 45%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    header.hero { animation: none; }
+  }
   .eyebrow { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .14em;
              text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
   h1 { font-size: clamp(30px, 4.6vw, 48px); line-height: 1.08; letter-spacing: -.02em; }
@@ -275,7 +293,7 @@
   @media (max-width: 760px) {
     .nav-links a:not(.btn) { display: none; }
     .nav-links .theme-btn { display: none; }
-    header.hero { padding: 52px 0 24px; }
+    header.hero { padding: 56px 0 44px; }
     h1 { font-size: clamp(27px, 8vw, 34px); }
     .sub { font-size: 15px; }
     section { padding: 34px 0; }
@@ -381,7 +399,7 @@
 </header>
 <h2 class="visually-hidden">In this page</h2>
 
-<section style="padding-top:8px">
+<section style="padding-top:44px">
   <div class="wrap">
 
     <div class="dl-tabs" id="options" role="tablist" aria-label="Download options">

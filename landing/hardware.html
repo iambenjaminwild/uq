@@ -10,18 +10,41 @@
 <meta property="og:description" content="A practical setup guide for the screen, phones and local network in your karaoke room."><meta property="og:url" content="https://ultraqueue.benjaminwild.co.uk/hardware.html"><meta property="og:image" content="https://ultraqueue.benjaminwild.co.uk/social-preview.png"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="favicon.svg"><link rel="stylesheet" href="icons.css"><link rel="stylesheet" href="site.css">
 <style>
-.guide { max-width: 820px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
-.guide h1 { font-size: clamp(2.3rem,6vw,4.5rem); line-height: 1; letter-spacing: -.05em; margin: 10px 0 14px; }
-.guide .lead { color: var(--muted); font-size: 1.1rem; margin-bottom: 25px; }
-.guide-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
-.guide-card { padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
-.guide-card h2 { font-size: 1.08rem; margin-bottom: 8px; display: flex; gap: 9px; align-items: center; }
-.guide-card h2 i { color: var(--accent); }
-.guide-card p,.guide-card li { color: var(--muted); font-size: .94rem; }
-.guide-card ul { margin: 8px 0 0 18px; display: grid; gap: 6px; }
-.guide-wide { grid-column: 1 / -1; }
-.guide-note { padding: 18px 20px; margin-top: 16px; border-left: 3px solid var(--accent); background: var(--bg-2); border-radius: 0 12px 12px 0; color: var(--muted); }
-@media (max-width: 680px) { .guide-grid { grid-template-columns: 1fr; } .guide-wide { grid-column: auto; } }
+.hw-hero,.hw-wrap { max-width: 1100px; margin-left: auto; margin-right: auto; }
+.hw-hero { padding: 40px 24px 8px; }
+.hw-hero h1 { font-size: clamp(2.4rem, 6vw, 4.6rem); line-height: .98; letter-spacing: -.055em; margin: 10px 0 16px; }
+.hw-hero .lead { color: var(--muted); font-size: 1.08rem; max-width: 640px; }
+.hw-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.hw-wrap { padding: 0 24px; }
+
+.hw-paths { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; margin-top: 34px; }
+.hw-path { border: 1px solid var(--line); border-radius: 18px; background: var(--card); padding: 22px; display: flex; flex-direction: column; gap: 10px; position: relative; overflow: hidden; transition: border-color .18s, transform .18s; }
+.hw-path:hover { border-color: var(--accent); transform: translateY(-2px); }
+.hw-path .hw-tier { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.hw-path h2 { font-size: 1.15rem; letter-spacing: -.01em; }
+.hw-path p, .hw-path li { color: var(--muted); font-size: .92rem; line-height: 1.55; }
+.hw-path ul { margin: 2px 0 0 16px; display: grid; gap: 6px; }
+.hw-path .hw-go { margin-top: auto; padding-top: 12px; }
+.hw-path-best { border-color: var(--accent); box-shadow: 0 10px 34px var(--glow); }
+.hw-badge { display: inline-flex; align-items: center; gap: 5px; width: fit-content; padding: 4px 11px; border-radius: 999px; background: linear-gradient(110deg, var(--accent), var(--accent-2)); color: #fff; font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.hw-logos { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 4px; }
+.hw-chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--card-2); font-size: 12px; font-weight: 700; }
+.hw-chip img { display: block; object-fit: contain; }
+.hw-os { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.hw-os i { font-size: 15px; color: var(--text); }
+
+.hw-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; margin-top: 14px; }
+.hw-card { padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.hw-card h2 { font-size: 1.06rem; margin-bottom: 8px; display: flex; gap: 9px; align-items: center; }
+.hw-card h2 i { color: var(--accent); }
+.hw-card p, .hw-card li { color: var(--muted); font-size: .93rem; line-height: 1.55; }
+.hw-card ul { margin: 8px 0 0 18px; display: grid; gap: 6px; }
+.hw-wide { grid-column: 1 / -1; }
+.hw-note { padding: 18px 20px; margin: 16px 0 10px; border-left: 3px solid var(--accent); background: var(--bg-2); border-radius: 0 12px 12px 0; color: var(--muted); }
+.hw-sec { margin: 40px 0 14px; font-size: clamp(1.3rem, 2.6vw, 1.7rem); letter-spacing: -.02em; }
+.hw-sec small { display: block; font-size: .95rem; font-weight: 400; color: var(--muted); margin-top: 4px; letter-spacing: 0; }
+@media (max-width: 900px) { .hw-paths { grid-template-columns: 1fr; } }
+@media (max-width: 680px) { .hw-grid { grid-template-columns: 1fr; } .hw-wide { grid-column: auto; } }
 </style>
 <script src="theme.js"></script>
 <script>document.addEventListener('DOMContentLoaded',()=>{const d=document.getElementById('drawer'),s=document.getElementById('scrim');const t=o=>{d.classList.toggle('open',o);s.classList.toggle('open',o);d.setAttribute('aria-hidden',String(!o));};document.getElementById('burger')?.addEventListener('click',()=>t(true));document.getElementById('drawerClose')?.addEventListener('click',()=>t(false));s?.addEventListener('click',()=>t(false));document.addEventListener('keydown',e=>{if(e.key==='Escape')t(false);});});</script>
@@ -70,14 +93,81 @@
     <span>UltraQueue · MIT licensed</span>
   </div>
 </aside>
-<main id="content"><header class="hero guide"><span class="eyebrow">The room setup</span><h1>One screen.<br><span class="grad">Everyone&rsquo;s phone.</span></h1><p class="lead">UQ Stage runs in a browser. Put it on the screen people can see, then have singers join from phones on the same local network.</p></header>
-<section><div class="guide"><div class="guide-grid">
-  <article class="guide-card"><h2><i class="bi bi-tv"></i>TV or projector</h2><ul><li><strong>Most reliable:</strong> run Stage in Chrome on a laptop and connect it to the TV with HDMI.</li><li>A TV browser can work if it runs a current Chromium build; test the display before guests arrive.</li><li>When mirroring via Chrome <strong>Cast tab</strong> or Apple <strong>AirPlay</strong>, turn on <strong>Cast Lite Mode</strong> — see the <a href="/docs/guide/tv-cast/">TV Cast guide</a>.</li></ul></article>
-  <article class="guide-card"><h2><i class="bi bi-phone"></i>Phones as mics</h2><ul><li>Keep phones and the Stage host on the same Wi-Fi network, or enable the optional <a href="/docs/guide/online-join/">Online join relay</a>.</li><li>Open the room join link or scan the QR code on the TV, then allow microphone access when asked.</li><li>For mic access on LAN, use HTTPS, the Android companion app, localhost, or the hosted relay; plain HTTP blocks mics in mobile browsers.</li></ul></article>
-  <article class="guide-card"><h2><i class="bi bi-router"></i>Router and Wi-Fi</h2><ul><li>Use a private home/party network rather than a guest network that isolates devices.</li><li>Allow local device communication; disable client/AP isolation on the party network.</li><li>Prefer 5 GHz near the router; connect the host by Ethernet when practical.</li><li>Keep the host and TV near the access point and avoid a congested channel.</li></ul></article>
-  <article class="guide-card"><h2><i class="bi bi-usb-plug"></i>Android TV, Google TV &amp; Fire TV</h2><ul><li><strong>Dedicated TV APKs:</strong> sideload <code>uqstage-tv.apk</code> (Android TV / Google TV) or the Google-free <code>uqstage-firetv.apk</code> (Fire OS) from the <a href="download">Download page</a> — separate from the phone app <code>ultraqueue.apk</code>.</li><li>Includes mDNS Wi-Fi discovery, 1080p logical scaling on 4K TVs, auto <code>?lite=1</code> on low-RAM hardware, audio latency calibration, Leanback home rows, idle attract mode, and gamepad/USB mic support.</li><li>See the <a href="/docs/guide/android-tv/">Android TV &amp; Fire TV guide</a> for ADB and Downloader setup.</li></ul></article>
-  <article class="guide-card guide-wide"><h2><i class="bi bi-check2-circle"></i>Before guests arrive</h2><ul><li>Open Stage on the display and create a room.</li><li>Join from two phones and check that both appear on the TV.</li><li>Test one mic and one song at normal room volume.</li><li>Turn off VPNs or firewall rules that prevent devices on your LAN reaching the host.</li></ul></article>
-</div><aside class="guide-note"><strong>Good to know:</strong> UQ is LAN-first and does not require a cloud account for a local party. See the <a href="/docs/guide/stage/">Stage setup guide</a> for current mic and network requirements.</aside></div></section></main>
+<main id="content">
+<header class="hero hw-hero">
+  <span class="eyebrow">The room setup</span>
+  <h1>One screen.<br><span class="grad">Everyone&rsquo;s phone.</span></h1>
+  <p class="lead">UQ Stage runs in a browser or as a dedicated app. Put it on the biggest screen in the room, then singers join from phones on the same network — no accounts, no cloud.</p>
+  <div class="hw-cta">
+    <a class="btn btn-primary" href="download"><i class="bi bi-download"></i>Download UQ Stage</a>
+    <a class="btn btn-ghost" href="/docs/guide/stage/"><i class="bi bi-book"></i>Stage setup guide</a>
+  </div>
+</header>
+<section>
+<div class="hw-wrap">
+
+  <h2 class="hw-sec">Pick your setup<small>Three ways to put karaoke on the TV — they all end at the same big-screen Stage.</small></h2>
+  <div class="hw-paths">
+    <article class="hw-path hw-path-best">
+      <span class="hw-badge"><i class="bi bi-star-fill" style="font-size:9px"></i>Recommended — easiest &amp; most reliable</span>
+      <h2>Desktop app + HDMI</h2>
+      <div class="hw-logos">
+        <span class="hw-os"><i class="bi bi-apple"></i>macOS</span>
+        <span class="hw-os"><i class="bi bi-windows"></i>Windows</span>
+      </div>
+      <p>Install the UQ Stage desktop app on a laptop or mini PC and connect it to the TV with HDMI. Server, songs and the big-screen stage all live in one window.</p>
+      <ul>
+        <li>First-run wizard picks your songs folder</li>
+        <li>Works fully offline once installed</li>
+        <li>Best performance for video bumpers and animations</li>
+      </ul>
+      <div class="hw-go"><a class="btn btn-primary" href="download"><i class="bi bi-download"></i>Get the app</a></div>
+    </article>
+    <article class="hw-path">
+      <span class="hw-tier">Straight on the TV</span>
+      <h2>Android TV, Google TV &amp; Fire TV</h2>
+      <div class="hw-logos">
+        <span class="hw-chip"><img src="https://cdn.simpleicons.org/android" alt="" width="14" height="14" loading="lazy">Android TV</span>
+        <span class="hw-chip"><img src="https://cdn.simpleicons.org/googletv" alt="" width="14" height="14" loading="lazy">Google TV</span>
+        <span class="hw-chip"><img src="media/fire-tv-logo.png" alt="" height="11" loading="lazy" style="width:auto">Fire TV</span>
+      </div>
+      <p>Sideload the dedicated UQ Stage TV build — it boots straight into fullscreen karaoke with D-pad controls, no laptop needed.</p>
+      <ul>
+        <li>mDNS discovery finds your server on Wi-Fi</li>
+        <li>Leanback home row, attract mode, latency calibration</li>
+        <li>Needs the server app or a self-hosted box running too</li>
+      </ul>
+      <div class="hw-go"><a class="btn btn-ghost" href="/docs/guide/android-tv/"><i class="bi bi-book"></i>TV install guide</a></div>
+    </article>
+    <article class="hw-path">
+      <span class="hw-tier">Always-on</span>
+      <h2>Self-host + any display</h2>
+      <div class="hw-logos">
+        <span class="hw-os"><i class="bi bi-box-seam"></i>Docker / NAS</span>
+        <span class="hw-os"><i class="bi bi-hdd-network"></i>Raspberry Pi</span>
+      </div>
+      <p>Run the server on a NAS or always-on box, then open the Stage in any browser pointed at the TV — or pair it with the TV app above.</p>
+      <ul>
+        <li>One container, mount your songs folder</li>
+        <li>Library always ready for impromptu nights</li>
+        <li>Manage everything from the companion web UI</li>
+      </ul>
+      <div class="hw-go"><a class="btn btn-ghost" href="download#options"><i class="bi bi-server"></i>Self-host options</a></div>
+    </article>
+  </div>
+
+  <h2 class="hw-sec">Tune the room<small>Five minutes of prep that decides whether the night feels instant or laggy.</small></h2>
+  <div class="hw-grid">
+    <article class="hw-card"><h2><i class="bi bi-phone"></i>Phones as mics &amp; controllers</h2><ul><li>Keep phones and the Stage host on the same Wi-Fi network, or enable the optional <a href="/docs/guide/online-join/">Online join relay</a> for guests elsewhere.</li><li>Open the room join link or scan the QR code on the TV, then allow microphone access when asked.</li><li>Mic access needs HTTPS, the Android companion app, localhost, or the hosted relay — plain HTTP blocks mics in mobile browsers.</li><li>The free <strong>UltraQueue</strong> Android app from the <a href="download">Download page</a> gives guests the smoothest mic path.</li></ul></article>
+    <article class="hw-card"><h2><i class="bi bi-router"></i>Router &amp; Wi-Fi</h2><ul><li>Use a private home/party network rather than a guest network that isolates devices.</li><li>Allow local device communication; disable client/AP isolation on the party network.</li><li>Prefer 5 GHz near the router; connect the host by Ethernet when practical.</li><li>Keep the host and TV near the access point and avoid a congested channel.</li></ul></article>
+    <article class="hw-card"><h2><i class="bi bi-speaker"></i>Sound</h2><ul><li>Audio plays from the device running the Stage — TV speakers, a soundbar, or powered speakers on the host all work.</li><li>Singers&rsquo; phone mics mix back through the same output, so louder is better than you think.</li><li>On the TV app, run the built-in <strong>audio latency calibration</strong> once — Bluetooth speakers especially need it.</li><li>USB mics and gamepads can plug straight into Android TV / Fire TV hardware.</li></ul></article>
+    <article class="hw-card"><h2><i class="bi bi-cast"></i>Mirroring instead?</h2><ul><li>A laptop running Stage in Chrome connected over HDMI beats every wireless option for sync.</li><li>TV browsers can work if they run a current Chromium build — test before guests arrive.</li><li>When mirroring via Chrome <strong>Cast tab</strong> or Apple <strong>AirPlay</strong>, turn on <strong>Cast Lite Mode</strong> — see the <a href="/docs/guide/tv-cast/">TV Cast guide</a>.</li></ul></article>
+    <article class="hw-card hw-wide"><h2><i class="bi bi-check2-circle"></i>Before guests arrive</h2><ul><li>Open the Stage on the display and create a room.</li><li>Join from two phones and check both appear on the TV.</li><li>Test one mic and one song at normal room volume.</li><li>Turn off VPNs or firewall rules that stop devices on your LAN reaching the host.</li></ul></article>
+  </div>
+  <aside class="hw-note"><strong>Good to know:</strong> UQ is LAN-first and needs no cloud account for a local party. See the <a href="/docs/guide/stage/">Stage setup guide</a> for current mic and network requirements.</aside>
+</div>
+</section>
+</main>
 <footer>
   <div class="wrap foot">
     <div class="foot-brand">
