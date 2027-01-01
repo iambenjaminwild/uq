@@ -199,8 +199,10 @@ function revealWhenStageReady(w: BrowserWindowT): void {
 }
 
 let errorWin: BrowserWindowT | null = null;
+let lastBootError = 'Unknown startup error';
 
 function showError(message: string): void {
+  lastBootError = message;
   closeSplash();
   if (errorWin && !errorWin.isDestroyed()) { errorWin.close(); }
   errorWin = new BrowserWindow({
@@ -368,7 +370,9 @@ function startIpc(): void {
     if (errorWin && !errorWin.isDestroyed()) errorWin.close();
     store.update({ firstRunDone: false });
     await runWizard();
-    if (!store.get().firstRunDone) return; // wizard closed without finishing
+    // Wizard closed without finishing — the app has no windows left and no
+    // way forward, so bring back the error screen with its actions.
+    if (!store.get().firstRunDone) { showError(lastBootError); return; }
     await restartServer();
   });
   ipcMain.handle('logs:copy', () => { clipboard.writeText(logger.tail()); });
