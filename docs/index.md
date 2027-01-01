@@ -51,9 +51,13 @@ Think Jackbox-style onboarding for your karaoke nights.
   charts), Years and New releases with 10-second previews and resilient
   downloads, plus a YouTube-to-song wizard with auto-metadata, synced lyrics,
   `ffmpeg` vocal pitch detection and an interactive editor.
-- **Extras** — grouped Stage Settings, responsive Settings & Labs workspace with
-  AMOLED dark-mode lock, rate-limit-free one-tap GitHub updates, installable PWA
-  with iOS splash screens, Android APK, web-push alerts, autopilot and jumbotron.
+- **Extras** — **UQ Studio** piano-roll & video timeline editor (with mobile
+  review shell, Demucs stems & opt-in `UQ_STUDIO_TOKEN` access control),
+  dedicated **Android TV** (`uqstage-tv.apk`) & **Fire TV** (`uqstage-firetv.apk`)
+  apps with mDNS discovery, **TV Cast Lite Mode**, **Offline Mode** with smart
+  downloads & auto-eviction, grouped Stage Settings, responsive Settings & Labs
+  workspace with AMOLED dark-mode lock, installable PWA with iOS background
+  audio, web-push alerts, autopilot and jumbotron.
 
 ## Three ways to sing
 

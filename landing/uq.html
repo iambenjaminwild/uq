@@ -390,18 +390,19 @@
       </div>
       <div class="card">
         <h3><i class="bi bi-globe2"></i> Online join (optional)</h3>
-        <p>Outbound-only WebSocket to the hosted relay (<code>uq-play</code> Cloudflare Worker) — no inbound ports. Whitelisted request router: phones get covers/song lists/queue ops, never raw audio, library paths or admin routes.</p>
+        <p>Outbound-only WebSocket to the hosted or self-hosted relay (<code>uq-play</code> Cloudflare Worker) — no inbound ports, protocol version negotiation, and a whitelisted request router so phones never see raw audio, library paths or admin routes.</p>
       </div>
       <div class="card">
-        <h3><i class="bi bi-display"></i> UQ Stage desktop app</h3>
-        <p>Electron shell (macOS arm64 + Windows x64) — same server bundled via esbuild, run in a <code>utilityProcess</code>, auto-updates from GitHub Releases. It's the exact same UQ; NAS/Docker keeps working unchanged.</p>
+        <h3><i class="bi bi-display"></i> Desktop, Android TV &amp; Fire TV</h3>
+        <p>Electron shell (macOS arm64 + Windows x64) plus dedicated <code>uqstage-tv.apk</code> / <code>uqstage-firetv.apk</code> apps that auto-discover hosts on LAN via mDNS (<code>_uq._tcp</code>). Same server, same library — NAS/Docker keeps working unchanged.</p>
       </div>
     </div>
     <div class="note">
       <i class="bi bi-journal-code"></i> Deeper detail lives in the docs:
       <a href="/docs/guide/stage/">UQ Stage guide</a> ·
-      <a href="/docs/guide/online-join/">Online join</a>
-        <a href="songs.html">Song sources</a> ·
+      <a href="/docs/guide/online-join/">Online join</a> ·
+      <a href="songs">Song sources</a> ·
+      <a href="/docs/guide/android-tv/">Android TV</a> ·
       <a href="/docs/DESKTOP/">Desktop architecture</a> ·
       <a href="/docs/reference/api/">HTTP API</a>
     </div>

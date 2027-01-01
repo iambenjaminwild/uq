@@ -227,16 +227,18 @@ editor users, not a bespoke toy.
   - internal: yes
 - [x] **Refresh visual regression baselines.** All 25 baselines regenerated on the Ubuntu CI runner and merged — `Visual regression/check` is green again. **Shipped v0.26.0 (#455)**
   - internal: yes
-- [~] **Split giant stylesheets & components (`styles.css`, `App.tsx`, `StageTV.tsx`).** `CollectionsView`, `FullScreenPlayer`, and `StudioDashboard` (`studio.css` 16 KB gz + 13 KB gz JS) are now lazy-loaded; remaining targets are `App.tsx` and `StageTV.tsx` / `StageScreens.tsx`. **Partial (#441, #442, #454)**
+- [~] **Split giant stylesheets & components (`styles.css`, `App.tsx`, `StageTV.tsx`).** `CollectionsView`, `FullScreenPlayer`, `StudioDashboard` (`studio.css` 16 KB gz + 13 KB gz JS), and `stage.css` (2,711 lines extracted, `-20%` entry CSS) are now lazy-loaded; remaining targets are `App.tsx` and `StageTV.tsx` / `StageScreens.tsx`. **Partial (#441, #442, #454, #489)**
   - internal: yes
 - [x] **Migrate to Express 5 & Vite 8.** Merged Express 5.3 + `@types/express` 5.0 (#452) and Vite 8.4 + `@vitejs/plugin-react` 6.4 (#453, cutting all JS by 50 KB gz and removing 60 packages). **Shipped v0.26.0 (#452, #453)**
   - internal: yes
 - [x] **iOS PWA background audio & Full-Screen Player gestures.** Bypassed WebAudio `createMediaElementSource` on iOS/iPadOS so lock-screen/background audio uses native AVPlayer with `audioSession.type = 'playback'`; upgraded artwork to `1200×1200` `<img>` with fallbacks; added swipe left/right on album art (+ arrow keys) for Next/Previous; replaced `×` with a love heart favourite toggle. **Shipped v0.26.0 (#456)**
   - public: Fixed iOS PWA lock-screen/background audio, sharper 1200px album art, swipe left/right to skip songs, and a heart button to favourite songs.
-- [ ] **TV Cast receiver & mirroring polish.** Mirroring calibration, lite mode, Chromium sender, AirPlay/Remote Playback, and troubleshooting docs.
+- [~] **TV Cast receiver & mirroring polish.** Lite Mode helpers, `html.cast-lite` CSS, tests, and troubleshooting guide shipped (#488); Chromecast receiver & AirPlay sender remain.
   - public: Easier ways to beam UQ Stage to your TV without extra cables or apps.
-- [ ] **uq-play sync & release push.** Push the prepared `sync/uq-v0.22.0-and-fixes` branch and `v0.3.24` tag to `iambenjaminwild/uq-play` (requires repo write token) and add `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets.
+- [ ] **uq-play sync & release push.** Push the prepared `sync/uq-v0.22.0-and-fixes` / `feat/relay-observability-limits-protocol` branches to `iambenjaminwild/uq-play` (requires repo write token) and add `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets.
   - internal: yes
-- [ ] **True offline mode & 50k-song scale.** Cache library + covers + last N songs offline, and benchmark scan/index performance on large libraries.
+- [~] **True offline mode & 50k-song scale.** Smart auto-eviction, ≥85% storage manager UI, and 50k-song `LibraryIndex` benchmarks shipped (#483, #486; Rust/WASM decision: NO-GO for default flip, opt-in only). Full offline song/audio caching verification on real devices remains.
   - public: Keep singing smoothly with huge song libraries or no internet connection.
+- [x] **Studio access control.** Opt-in `UQ_STUDIO_TOKEN` (editor) / `UQ_STUDIO_READONLY_TOKEN` (viewer) with constant-time SHA-256 comparison & cookie CSRF guard (#487; disabled by default on localhost).
+  - public: Optional login token and viewer/editor permissions when exposing UQ Studio beyond localhost.
 

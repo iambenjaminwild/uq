@@ -343,6 +343,12 @@
 
 <section>
   <div class="wrap">
+    <div style="display:flex;align-items:center;gap:10px;max-width:560px;margin:0 auto 24px;flex-wrap:wrap;">
+      <label for="supportSearch" class="visually-hidden">Search support topics and quick fixes</label>
+      <input id="supportSearch" type="search" placeholder="Search topics, errors, or fixes (e.g. mic, TV, Docker, 403)…"
+        style="flex:1;min-width:240px;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:14.5px;outline:none;" />
+      <span id="supportSearchCount" aria-live="polite" style="font-size:12.5px;color:var(--muted);"></span>
+    </div>
     <div class="flip-grid">
 
       <div class="flip" tabindex="0">
@@ -500,11 +506,30 @@
     <div class="note">
       <i class="bi bi-journal-code"></i> Quick links:
       <a href="/docs/guide/stage/">UQ Stage guide</a> ·
-      <a href="/docs/guide/online-join/">Online join</a>
-        <a href="songs.html">Song sources</a> ·
+      <a href="/docs/guide/online-join/">Online join</a> ·
+      <a href="songs">Song sources</a> ·
+      <a href="/docs/guide/android-tv/">Android TV</a> ·
       <a href="/docs/DESKTOP/">Desktop app</a> ·
-      <a href="uq.html">How UQ works</a>
+      <a href="uq">How UQ works</a>
     </div>
+    <script>
+      (function () {
+        const input = document.getElementById('supportSearch');
+        const count = document.getElementById('supportSearchCount');
+        if (!input) return;
+        const items = Array.from(document.querySelectorAll('.flip-grid .flip, .check-grid .check'));
+        input.addEventListener('input', () => {
+          const q = input.value.trim().toLowerCase();
+          let shown = 0;
+          for (const el of items) {
+            const match = !q || el.textContent.toLowerCase().includes(q);
+            el.hidden = !match;
+            if (match) shown++;
+          }
+          count.textContent = q ? `${shown} match${shown === 1 ? '' : 'es'}` : '';
+        });
+      })();
+    </script>
   </div>
 </section>
 
