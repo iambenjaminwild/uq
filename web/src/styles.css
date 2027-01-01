@@ -10065,3 +10065,10 @@ html.cast-lite .stage-tv-root * {
 html.cast-lite .fs-bg {
   filter: blur(18px) brightness(0.36);
 }
+
+/* Hit List — host answer override (VIP, reveal card) */
+.stage-hl-override { margin-top: 14px; border-top: 1px solid rgba(255,255,255,.12); padding-top: 10px; text-align: left; }
+.stage-hl-override-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; flex-wrap: wrap; }
+.stage-hl-override-team { font-weight: 700; font-size: 13px; min-width: 0; flex: 1; }
+.stage-hl-override-team em { font-weight: 400; font-size: 12px; display: block; }
+.stage-hl-override-btns { display: flex; gap: 6px; flex-shrink: 0; }

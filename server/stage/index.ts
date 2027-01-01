@@ -2373,6 +2373,19 @@ export class StageRoom {
     this.emit();
   }
 
+  /** Points scaling for an answer on round `r` given the base match points and
+   *  the answer timestamp — shared by hitlistAnswer and the host override. */
+  private hitlistScaledPoints(r: StageHitListRound, basePoints: number, at: number): number {
+    if (r.kind === 'buzzer' || r.kind === 'intros') {
+      const elapsed = Math.max(0, (r.clipPausedAt ?? at) - r.startedAt);
+      return Math.round(basePoints * (buzzerPoints(elapsed, r.clipSecs * 1000) / 1200));
+    }
+    if (r.kind === 'chart') {
+      return Math.round(basePoints * (chartPoints(at - r.startedAt) / 800));
+    }
+    return basePoints;
+  }
+
   hitlistAnswer(playerId: string, songGuess: string, artistGuess: string): StageState {
     const hl = this.state.hitlist;
     const r = hl?.rounds[hl.index];
@@ -2402,13 +2415,7 @@ export class StageRoom {
     // chart duel — only the team on the clock may answer
     if (r.kind === 'chart' && r.duelTurn && r.duelTurn !== team.id) return this.snapshot();
     const base = scoreAnswer(sg, ag, r.title, r.artist);
-    let points = base.points;
-    if (isBuzz) {
-      const elapsed = Math.max(0, (r.clipPausedAt ?? now) - r.startedAt);
-      points = Math.round(base.points * (buzzerPoints(elapsed, r.clipSecs * 1000) / 1200));
-    } else if (r.kind === 'chart') {
-      points = Math.round(base.points * (chartPoints(now - r.startedAt) / 800));
-    }
+    const points = this.hitlistScaledPoints(r, base.points, now);
     r.answers[team.id] = {
       songGuess: sg || undefined, artistGuess: ag || undefined,
       song: base.song, artist: base.artist, points, at: now,
@@ -2455,6 +2462,35 @@ export class StageRoom {
         this.emit();
       }
     } else this.emit();
+    return this.snapshot();
+  }
+
+  /** Host override — accept or reject a team's revealed answer after the fact.
+   *  Covers matcher false negatives (obscure alternate titles, heavy typos the
+   *  tolerance rejected) and false positives. Post-reveal only: the host needs
+   *  to see the guess to judge it. Re-scales by the original answer timing. */
+  hitlistOverride(teamId: string, verdict: 'accept' | 'reject'): StageState {
+    const hl = this.state.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (!hl || !r || this.state.phase !== 'hitlist' || !r.revealed) return this.snapshot();
+    const team = hl.teams.find(t => t.id === teamId);
+    const ans = team ? r.answers[team.id] : undefined;
+    if (!team || !ans || ans.skipped) return this.snapshot();
+    if (verdict === 'accept') {
+      const base = scoreAnswer(r.title, r.artist, r.title, r.artist); // full marks
+      const pts = this.hitlistScaledPoints(r, base.points, ans.at);
+      team.score += pts - ans.points;
+      ans.song = true;
+      ans.artist = true;
+      ans.points = pts;
+    } else {
+      team.score -= ans.points;
+      ans.song = false;
+      ans.artist = false;
+      ans.points = 0;
+    }
+    ans.overridden = verdict;
+    this.emit();
     return this.snapshot();
   }
 

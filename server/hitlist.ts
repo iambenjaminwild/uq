@@ -57,11 +57,89 @@ export function matchTitle(guess: string, title: string): boolean {
     const tail = g.slice(want.length).trim();
     if (/^(?:remaster(?:ed)?|remix|version|edit|live|deluxe|mono|stereo|acoustic|instrumental|karaoke|single|radio|extended|vip|mix|mixdown|dub|\d{2,4})[\w\s()\-]*$/i.test(tail)) return true;
   }
-  return looseEq(guess, title);
+  if (looseEq(guess, title)) return true;
+  return matchTitleFuzzy(guess, title);
 }
 
 export function matchArtist(guess: string, artist: string): boolean {
   return artistGuessMatches(guess, artist) || normGuess(guess) === normGuess(artist);
+}
+
+/** Damerau–Levenshtein edit distance (transpositions count as one edit —
+ *  "hte" is a single typo from "the"). */
+export function editDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  const m = a.length, n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  const d: number[][] = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + cost);
+      }
+    }
+  }
+  return d[m][n];
+}
+
+/** Typo tolerance scaled to length: roughly one wrong letter per five, never
+ *  for very short titles (a 1-edit miss on "Ave Maria" is a different song). */
+function typoTolerance(len: number): number {
+  if (len < 9) return 0;
+  if (len < 15) return 1;
+  if (len < 25) return 2;
+  return 3;
+}
+
+/** Alternate accepted forms of a title: the plain title, plus the parenthesised
+ *  hook on its own when there is one — "(Theme From) New York, New York"-style
+ *  songs are often known by the bracketed part, and vice versa the bracket is
+ *  sometimes the famous bit ("(Sittin' On) The Dock of the Bay"). */
+export function titleVariants(title: string): string[] {
+  const out = new Set<string>();
+  const plain = normGuess(title);
+  if (plain) out.add(plain);
+  const inner: string[] = [];
+  for (const m of title.matchAll(/[([]([^)\]]+)[)\]]/g)) inner.push(m[1]);
+  for (const part of inner) {
+    const n = normGuess(part);
+    // only when the bracket is substantial — skip "(live)", "(remaster)" style qualifiers
+    if (n.length >= 8 && !/^(?:remaster|remix|live|edit|version|acoustic|deluxe|mono|stereo|single|radio|extended|instrumental|karaoke)/.test(n)) out.add(n);
+  }
+  // bracket-inner fused with the rest — "(Sittin' On) The Dock of the Bay" is
+  // universally remembered as one continuous title
+  const stripped = title.replace(/\s*[([][^)\]]*[)\]]/g, ' ');
+  for (const part of inner) {
+    const fused = normGuess(`${part} ${stripped}`);
+    if (fused.length >= 8) out.add(fused);
+    const fusedAfter = normGuess(`${stripped} ${part}`);
+    if (fusedAfter.length >= 8) out.add(fusedAfter);
+  }
+  // title with bracketed sections removed entirely ("Song (Live)" → "Song") —
+  // normGuess already strips these, so `plain` covers it.
+  return [...out];
+}
+
+/** Typo-tolerant equality against any accepted variant. */
+export function matchTitleFuzzy(guess: string, title: string): boolean {
+  const g = normGuess(guess);
+  if (!g) return false;
+  for (const v of titleVariants(title)) {
+    const tol = typoTolerance(v.length);
+    if (tol > 0 && Math.abs(g.length - v.length) <= tol && editDistance(g, v) <= tol) return true;
+    // also accept a leading-phrase typo: "bohemian rhapsody" typed "bohemian rapsody"
+    // — same distinctive-length guard as the exact leading-phrase rule, so a
+    // single generic word never qualifies
+    const minLead = Math.max(5, Math.floor(v.length * 0.4));
+    if (tol > 0 && g.length >= minLead && v.startsWith(g.slice(0, minLead))) {
+      if (editDistance(g, v.slice(0, g.length)) <= tol) return true;
+    }
+  }
+  return false;
 }
 
 /** Typed song+artist scoring: song point + artist point + both bonus. */
