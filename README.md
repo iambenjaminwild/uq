@@ -116,12 +116,12 @@ do in UQ shows up in the game. Full guides live on the [documentation site](http
 - Grab ready-to-run **Patched USDX v2026.12.0** (Windows Installer, Windows Portable, macOS Apple Silicon/Intel, Linux AppImage — built automatically via GitHub Actions with `usdx-bridge.patch` included) or **Stock USDX** directly from the [website download section](https://ultraqueue.benjaminwild.co.uk/#usdx-download) or [GitHub Releases](https://github.com/iambenjaminwild/uq/releases/latest).
 
 ### Everything else
-- Installable **PWA** with iOS splash screens and a home-screen prompt, plus a companion Android APK on Releases.
-- **Redesigned Settings & Labs** — responsive sidebar on desktop and drill-down categories on mobile, categorized
-  **Labs** workspace (AI song suggester, cleanup tool, USDX remote, jumbotron, live reactions, phone-as-mic,
-  photo memories, and more), and a streamlined **Updates** page with one-tap GitHub release installs.
+- Installable **PWA** with iOS splash screens, native iOS lock-screen/background audio, and a **Full-Screen Now Playing Player** (high-res art, synced karaoke lyrics, Vocals On/Guide/Off, swipe gestures, Up Next queue), plus **Offline Mode** with smart downloads & storage eviction UI.
+- Three dedicated Android APKs on every release: **`ultraqueue.apk`** (phone companion), **`uqstage-tv.apk`** (Android TV / Google TV), and **`uqstage-firetv.apk`** (Google-free Fire TV) — see [Android TV & Fire TV](docs/guide/android-tv.md).
+- **UQ Studio** chart, stem-mix, and video timeline editor with a condensed 3-tab mobile review shell and optional `UQ_STUDIO_TOKEN` access control — see [UQ Studio](docs/guide/studio.md).
+- **Redesigned Settings & Labs** — responsive sidebar on desktop and drill-down categories on mobile, categorized **Labs** workspace, and a streamlined **Updates** flow with a 4-stage live progress tracker, expandable log drawer, and automatic chunk-reload guard.
 - **Host PIN** protecting destructive actions and bulk writes; optional join code for guests.
-- **Backups** of settings, players and history (daily auto-backup), plus a 30-day trash for deleted songs.
+- **Backups** of settings, players, collection covers and history (daily auto-backup), plus a 30-day trash for deleted songs.
 - Accessibility options: AMOLED pure-black mode (locks Dark mode cleanly), higher contrast, larger text, reduced motion.
 
 <p align="center">

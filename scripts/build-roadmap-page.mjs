@@ -391,9 +391,7 @@ ${cols}
 
 ${readFileSync(join(ROOT, 'landing', '_partials', 'footer.html'), 'utf8').trim()}
 
-</div>
 ${readFileSync(join(ROOT, 'landing', '_partials', 'storage-modal.html'), 'utf8').trim()}
-</div>
 
 <script>
 // cookies & storage — info modal only; this site sets no cookies.

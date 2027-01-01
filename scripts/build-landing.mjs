@@ -57,6 +57,33 @@ const topLevel = css => {
 
 const norm = t => t.replace(/\s+/g, ' ').trim();
 
+function replaceCookieModal(html) {
+  const start = html.indexOf('<div class="cookie-modal-backdrop"');
+  if (start === -1) return html;
+  // Walk div open/close tags so nested .cookie-modal/.cookie-row/.cookie-actions stay intact.
+  const re = /<\/?div\b[^>]*>/gi;
+  re.lastIndex = start;
+  let depth = 0;
+  let end = -1;
+  for (let m; (m = re.exec(html)); ) {
+    if (m[0].startsWith('</')) depth--;
+    else depth++;
+    if (depth === 0) {
+      end = re.lastIndex;
+      break;
+    }
+  }
+  if (end === -1) {
+    // Handle previously truncated modals ending right before <script> or </body>.
+    const nextScript = html.indexOf('<script', start);
+    const nextBodyEnd = html.indexOf('</body>', start);
+    const fallbackEnd = nextScript !== -1 ? nextScript : nextBodyEnd;
+    if (fallbackEnd === -1) return html;
+    return html.slice(0, start) + MODAL + '\n' + html.slice(fallbackEnd);
+  }
+  return html.slice(0, start) + MODAL + html.slice(end);
+}
+
 function processPage(src) {
   let s = src;
 
@@ -64,7 +91,7 @@ function processPage(src) {
   s = s.replace(/<nav class="site-nav">[\s\S]*?<\/nav>/, NAV);
   s = s.replace(/<aside class="drawer" id="drawer"[\s\S]*?<\/aside>/, DRAWER);
   s = s.replace(/<footer>[\s\S]*?<\/footer>/, FOOTER);
-  s = s.replace(/<div class="cookie-modal-backdrop"[\s\S]*?<\/div>\s*<\/div>/, MODAL);
+  s = replaceCookieModal(s);
 
   // 2. site.css link
   if (!s.includes('href="site.css"')) {

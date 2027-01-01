@@ -96,9 +96,11 @@ document.addEventListener('DOMContentLoaded', () => {
     <article class="feature-card"><img src="media/hit-list.webp" width="1280" height="720" loading="lazy" alt="UQ Stage The Hit List game shown on the TV display"><div class="feature-copy"><span class="eyebrow">The crowd game</span><h2>The Hit List</h2><p>Turn the library into a quick music challenge. Players guess, race and reveal together while the host keeps the game moving on the big screen.</p></div></article>
     <article class="feature-card"><img src="media/collections.webp" width="1280" height="720" loading="lazy" alt="UQ library Collections page with shared song groups"><div class="feature-copy"><span class="eyebrow">Curate the night</span><h2>Collections</h2><p>Make sets for warm-ups, duets or the late-night singalong. Collections sync to Stage so the host can shape what appears on the room screen.</p></div></article>
     <article class="feature-card"><img src="media/jukebox.webp" width="1280" height="720" loading="lazy" alt="UQ Jukebox showing song search and a party queue"><div class="feature-copy"><span class="eyebrow">Between turns</span><h2>The Jukebox</h2><p>Keep music in the room while singers decide what is next. Browse and queue tracks from a shared party screen; the host stays in control.</p></div></article>
-    <article class="feature-card"><img src="media/studio-mix.webp" width="1280" height="720" loading="lazy" alt="UQ Studio Mix editor with audio tracks and controls"><div class="feature-copy"><span class="eyebrow">Make it yours</span><h2>UQ Studio: Mix and Video</h2><p>Studio is a multi-page editor, not a piano roll. Build a mix with stems, attach video clips, check timing and send work through the render queue.</p></div></article>
+    <article class="feature-card"><img src="media/studio-mix.webp" width="1280" height="720" loading="lazy" alt="UQ Studio Mix editor with audio tracks and controls"><div class="feature-copy"><span class="eyebrow">Make it yours</span><h2>UQ Studio: Mix &amp; Stems</h2><p>Build a mix with separated vocal and instrumental stems, check pitch confidence, and open the touch-friendly 3-tab Studio shell on phones.</p></div></article>
+    <article class="feature-card"><img src="media/studio-video.webp" width="1280" height="720" loading="lazy" alt="UQ Studio Video Timeline editor showing aligned video clips and waveform"><div class="feature-copy"><span class="eyebrow">Sync the screen</span><h2>UQ Studio: Video Timeline</h2><p>Trim, slip, snap and split music-video clips alongside the pitch roll and send finished charts straight back to your library.</p></div></article>
+    <article class="feature-card"><img src="media/uqstage-android-tv-banner.png" width="320" height="180" loading="lazy" alt="UQ Stage Android TV and Fire TV Leanback banner" style="object-fit:contain;background:#0c0913;padding:24px"><div class="feature-copy"><span class="eyebrow">Built for the couch</span><h2>Android TV, Fire TV &amp; Offline</h2><p>Sideload dedicated TV apps (<code>uqstage-tv.apk</code> &amp; Google-free <code>uqstage-firetv.apk</code>) with mDNS discovery, or use the Full-Screen Player with synced lyrics, iOS background audio and Offline Mode.</p></div></article>
   </div></section>
-  <section><div class="feature-outro"><h2>Built around the way a room sings</h2><p>Run Stage on its own, sideload the dedicated <code>uqstage-tv.apk</code> build onto your Android TV / Google TV box, or connect it to an UltraStar Deluxe setup you already use. You bring the songs; UQ brings the party layer.</p><a class="btn btn-primary" href="download">Get UQ Stage</a> <a class="btn btn-ghost" href="hardware">TV &amp; Android TV setup</a> <a class="btn btn-ghost" href="songs">Song sources</a></div></section>
+  <section><div class="feature-outro"><h2>Built around the way a room sings</h2><p>Run Stage on its own, sideload <code>uqstage-tv.apk</code> or <code>uqstage-firetv.apk</code> onto your TV box, mirror with Cast Lite Mode, or connect UQ to an UltraStar Deluxe setup you already use. You bring the songs; UQ brings the party layer.</p><a class="btn btn-primary" href="download">Get UQ Stage</a> <a class="btn btn-ghost" href="hardware">TV &amp; Android TV setup</a> <a class="btn btn-ghost" href="songs">Song sources</a></div></section>
 </main>
 <footer>
   <div class="wrap foot">
@@ -157,5 +159,16 @@ document.addEventListener('DOMContentLoaded', () => {
         <p>This site sets zero cookies and runs no analytics — nothing you do here is sent anywhere.</p>
       </div>
     </div>
+    <div class="cookie-row">
+      <div>
+        <strong>Local storage on this device</strong>
+        <p>Your browser remembers your dark / light theme choice (<code>uq-theme</code>) and your cursor preference (<code>uq-plain-cursor</code>). That&rsquo;s all that is stored, and it never leaves your device.</p>
+      </div>
+    </div>
+    <div class="cookie-actions">
+      <button type="button" class="btn" id="cookieModalClose">Got it</button>
+    </div>
+  </div>
+</div>
 <script>(()=>{const m=document.getElementById('cookieModal');document.getElementById('cookiesLink')?.addEventListener('click',()=>m.hidden=false);document.getElementById('cookieModalClose')?.addEventListener('click',()=>m.hidden=true);m?.addEventListener('click',e=>{if(e.target===m)m.hidden=true;});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&m)m.hidden=true;});})();</script>
 </body></html>

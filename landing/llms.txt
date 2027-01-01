@@ -1,44 +1,58 @@
 # UltraQueue (UQ)
 
-> UltraQueue is a free, open-source karaoke companion app for UltraStar Deluxe.
-> It gives hosts a local TV party screen ("Stage") with a queue, remote mics,
-> and game modes, and it gives singers a browser-based phone client — no app
-> install needed on phones.
+> UltraQueue is a free, open-source karaoke party platform and companion app for
+> UltraStar Deluxe. It gives hosts a standalone TV party screen (**UQ Stage**)
+> with a queue, wireless phone mics, The Hit List, Collections, Jukebox, and
+> game modes — plus **UQ Studio** for chart, stem, and video editing — all
+> self-hosted with no accounts or phone app install required.
 
 ## What it does
 
-- **Stage TV screen**: a big-screen karaoke queue and score display driven by
-  the desktop/server app, with game modes (solos, duets, 1v1 pitch duel, song
-  battles, party mini-games, UQ LIVE! game show).
-- **Phone-as-mic**: singers join a room from a phone browser with a 4-letter
-  room code, sing into their phone (on-device pitch detection — audio never
-  leaves the device), and manage their queue seat.
-- **Library**: browses a local UltraStar/ultrastar-deluxe song library, with
-  covers, duet detection, and song management.
+- **UQ Stage TV screen (`/#stage`)**: 60fps browser karaoke display with solos,
+  duets, 1v1 pitch duels, song battles, tournament brackets, 5 party mini-games,
+  The Hit List, Jukebox mode, and the UQ LIVE! game show.
+- **Phone-as-mic (`/#play`)**: guests join with a 4-letter room code or QR,
+  sing into their phone (on-device pitch detection — raw audio never leaves the
+  device), browse songs, vote, and manage their queue seat.
+- **Library, Store & Full-Screen Player**: browses local UltraStar song folders
+  with Collections, USDB Store (20 countries + charts), YouTube-to-song import,
+  Offline Mode with smart downloads and eviction UI, and a Full-Screen Now
+  Playing player with synced lyrics and iOS native background audio.
+- **UQ Studio (`#studio`)**: multi-page piano-roll, stem-mix, and video
+  timeline editor with a condensed 3-tab mobile review shell, two-pane Media
+  File Manager, and optional `UQ_STUDIO_TOKEN` access control.
+- **Android TV & Fire TV**: dedicated TV-only APKs (`uqstage-tv.apk` and
+  Google-free `uqstage-firetv.apk`) with mDNS discovery, 1080p logical scaling
+  on 4K TVs, auto `?lite=1` mode, and audio latency calibration — separate from
+  the phone companion app (`ultraqueue.apk`).
 
 ## Pages
 
-- [/](https://ultraqueue.benjaminwild.co.uk/) — product landing: features,
-  screenshots, install links.
-- [/uq.html](https://ultraqueue.benjaminwild.co.uk/uq.html) — detailed feature
-  tour of the app.
-- [/download.html](https://ultraqueue.benjaminwild.co.uk/download.html) —
-  downloads for the desktop app and mobile builds.
-- [/support.html](https://ultraqueue.benjaminwild.co.uk/support.html) — setup
-  help, FAQ, troubleshooting.
-- [/docs/](https://ultraqueue.benjaminwild.co.uk/docs/) — full documentation
-  site (mkdocs).
+- [/](https://ultraqueue.benjaminwild.co.uk/) — product landing: Stage preview, features, install links, FAQ.
+- [/features](https://ultraqueue.benjaminwild.co.uk/features) — The Hit List, Collections, Jukebox, Studio Mix & Video, Android TV & Offline.
+- [/studio](https://ultraqueue.benjaminwild.co.uk/studio) — UQ Studio chart, stem, and video timeline editor.
+- [/hardware](https://ultraqueue.benjaminwild.co.uk/hardware) — TV, HDMI, Cast Lite Mode, Android TV, Fire TV, Wi-Fi, and mic setup.
+- [/download](https://ultraqueue.benjaminwild.co.uk/download) — desktop apps, Docker, Android phone/TV/Fire TV APKs, patched & stock USDX builds.
+- [/songs](https://ultraqueue.benjaminwild.co.uk/songs) — song sources, USDB, YouTube import, and legal clarity.
+- [/support](https://ultraqueue.benjaminwild.co.uk/support) — searchable setup help, diagnostics, and known-issue workarounds.
+- [/changelog](https://ultraqueue.benjaminwild.co.uk/changelog) — release history and highlights.
+- [/roadmap](https://ultraqueue.benjaminwild.co.uk/roadmap) — live roadmap generated from `ROADMAP.md`.
+- [/press-kit](https://ultraqueue.benjaminwild.co.uk/press-kit) — wordmarks, Android TV banner, app icons, screenshots, and zip bundle.
+- [/uq](https://ultraqueue.benjaminwild.co.uk/uq) — about UltraQueue and the UltraStar Deluxe bridge.
+- [/privacy](https://ultraqueue.benjaminwild.co.uk/privacy) — privacy policy (zero cookies, zero trackers).
+- [/docs/](https://ultraqueue.benjaminwild.co.uk/docs/) — full documentation site (MkDocs).
 
 ## Source & links
 
 - Source code: https://github.com/iambenjaminwild/uq
-- Hosted phone client: https://play.benjaminwild.co.uk (UQ PLAY — the relayed
-  version that works over the internet, not just LAN)
+- Hosted phone client: https://play.benjaminwild.co.uk (UQ PLAY — optional outbound-only relay for online join)
 - Releases: https://github.com/iambenjaminwild/uq/releases
 
 ## Notes for agents
 
 - The stage/phone UI code in `web/src/Stage*.tsx` is also the upstream source
-  for the `uq-play` hosted service (`packages/stage-shared`, synced verbatim).
+  for the `uq-play` hosted relay (`packages/stage-shared`).
+- `crates/uq-core` provides an optional Rust/WASM engine (flag-gated behind
+  `?core=wasm` and `UQ_RUST_COLLECTIONS=1`; TypeScript remains the default).
 - The phone client speaks a documented WebSocket protocol; see `docs/` and the
-  repo PROTOCOL notes.
+  repo protocol notes.

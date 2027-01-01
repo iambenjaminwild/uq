@@ -89,6 +89,12 @@ persistent sidebar on desktop and a smooth drill-down menu on mobile:
   drops mid-party, browsing songs and the queue still works (a
   "cached songs shown" note appears on the reconnecting bar); singing,
   queueing and votes resume when the server is back.
+- **Smart Downloads & pinning:** quietly runs on launch and reconnect when
+  enabled, plus one-tap **Download playlist / collection for offline**.
+- **Storage quota & eviction:** shows used/available storage with an
+  auto-eviction manager that activates before filling the quota (≥85%).
+  Requests persistent storage where supported — note that **iOS Safari**
+  may still evict cached data when device storage is low.
 
 ## Accessibility
 
@@ -110,3 +116,8 @@ persistent sidebar on desktop and a smooth drill-down menu on mobile:
   changelog card with a one-tap **Install** button (host PIN gated when
   set). Checkouts update via `git pull` and Docker/tarball installs pull the
   release archive, then rebuild and restart automatically.
+- **Live mobile progress & restart flow:** displays a 4-stage tracker
+  (`Preparing` → `Downloading` → `Building` → `Restarting`), a smooth progress
+  bar, an expandable log drawer, a safe-area corner pill while navigating,
+  and a 20-second restart reconnect overlay. Open tabs automatically reload
+  once if a chunk fails to load after an upgrade.

@@ -500,7 +500,10 @@
     <div class="check-grid">
       <div class="check"><i class="bi bi-fonts"></i><b>AI covers show blank boxes?</b><span>Older Docker images lacked Alpine fonts. Run <code>docker compose pull &amp;&amp; docker compose up -d</code> (or rebuild) on v0.21.1+.</span></div>
       <div class="check"><i class="bi bi-arrow-repeat"></i><b>GitHub 403 on update check?</b><span>Unauthenticated update checks can hit GitHub rate limits briefly. Retry in a few minutes or check Releases directly.</span></div>
-      <div class="check"><i class="bi bi-mic-mute"></i><b>Mic not picked up on phone?</b><span>Mobile browsers require HTTPS or the native app for live microphone capture on LAN connections.</span></div>
+      <div class="check"><i class="bi bi-mic-mute"></i><b>Mic not picked up on phone?</b><span>Mobile browsers require HTTPS, the Android app, or the Online join relay for live microphone capture.</span></div>
+      <div class="check"><i class="bi bi-tv"></i><b>Android TV or Fire TV won&rsquo;t find server?</b><span>Confirm both devices share one private Wi-Fi/Ethernet network without guest isolation, or press <b>Menu</b> on the remote to enter the IP manually.</span></div>
+      <div class="check"><i class="bi bi-cloud-slash"></i><b>Offline songs missing on iOS Safari?</b><span>Safari may evict browser cache when storage is tight. Pin your favourites and check storage usage under <b>Settings &rarr; Offline Mode</b>.</span></div>
+      <div class="check"><i class="bi bi-window-stack"></i><b>Blank screen after updating UQ?</b><span>An open tab can briefly request old JS chunks. UQ reloads automatically once — if not, force-refresh the page.</span></div>
     </div>
 
     <div class="note">
@@ -584,7 +587,6 @@
   </div>
 </footer>
 
-</div>
 <div class="cookie-modal-backdrop" id="cookieModal" hidden>
   <div class="cookie-modal" role="dialog" aria-modal="true" aria-label="Cookies and local storage">
     <h3>Cookies &amp; storage</h3>
@@ -597,14 +599,13 @@
     <div class="cookie-row">
       <div>
         <strong>Local storage on this device</strong>
-        <p>Your browser remembers your dark / light theme choice (<code>uq-theme</code>). That's the only thing stored, and it never leaves your device.</p>
+        <p>Your browser remembers your dark / light theme choice (<code>uq-theme</code>) and your cursor preference (<code>uq-plain-cursor</code>). That&rsquo;s all that is stored, and it never leaves your device.</p>
       </div>
     </div>
     <div class="cookie-actions">
       <button type="button" class="btn" id="cookieModalClose">Got it</button>
     </div>
   </div>
-</div>
 </div>
 
 <script>
