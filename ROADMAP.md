@@ -179,17 +179,17 @@ editor users, not a bespoke toy.
 - [x] **Roadmap page polish.** Kanban columns live (horizontal scroll, fixed 330px cols); cards show bold lead + demoted technical detail; `  - public: <text>` sub-lines override card copy for non-technical summaries — all technical items annotated.
 - [ ] **Request a feature / report an issue.** Hero buttons on roadmap.html → GitHub issues (enhancement/bug labels) shipped. Still open: real admin surface to accept/reject/merge requests with status sync — backlog, not next release.
   - public: Suggest features and report bugs straight from the roadmap page — requests land as trackable issues.
-- [ ] **String extraction.** Message catalogue for help/user-facing prose.
+- [~] **String extraction.** Message catalogue starter (`web/src/messages.ts`) and typed `t()` helper shipped (#510); migrating remaining inline prose continues incrementally.
   - public: Pull all the app’s text into one catalogue so it can be translated and kept consistent.
-- [ ] **True offline mode.** Library + covers + last N songs playable without network.
+- [~] **True offline mode.** Smart downloads, offline auto-sync, pinning, auto-eviction, and ≥85% storage manager UI shipped (#461, #462, #486); full real-device verification remains.
   - public: Keep the party going with no internet — library, covers, and recent songs all work offline.
 - [x] **Streamer mode.** Transparent OBS browser source: now-playing, pitch line, score + chat-command queueing. *Partially shipped: `#overlay` route is a transparent spectator page (OBS browser source) — now-playing card with live lyric, per-singer score/streak chips and a 5 s pitch trail via `stage:pitch`; results + idle join-code cards; "Overlay" button on the Stage TV header copies the URL. Still open: chat-command queueing.*
 - [ ] **Desktop packaging.** Signed build with local network discovery.
   - public: A proper installable app that finds TVs and phones on the local network automatically.
 - [x] **Fuzz the parsers.** Property-based parse→serialise→parse stability for UltraStar TXT + all chart transforms. **Shipped** — `server/fuzz.test.ts`: seeded-LCG 300-case note-level round-trips on both server `parseUltToStructured` and client `parseUltClient` pairs, fixed-point serialize check, plus 100 cases of random move/resize/split/rescale sequences verified against the int-quantized write contract. Documented contracts: BPM ≤300 & >60 only (the #BPM≤240 ×4 ambiguity is inherent to the format), GAP ≥0, empty phrases dropped.
 - [x] **Upload hardening.** MIME sniffed from bytes, decompressed-size cap, reject SVG covers. **Shipped** — `server/sniff.ts` magic-byte sniffer (audio/video/image/markup/archive kinds); audio+video uploads 415 on mismatched kinds and prefer the sniffed extension; generic file uploads reject SVG/HTML markup (cover XSS vector); `unzipEntries` enforces 256 MB/entry + 512 MB/total decompressed caps both declared (`usize`) and actual (`maxOutputLength`).
-- [ ] **Studio access control.** Auth + CSRF + roles if Studio is ever reachable beyond localhost.
-  - public: Login and permissions for the Studio editor before it can ever be reached from outside your machine.
+- [x] **Studio access control.** Opt-in `UQ_STUDIO_TOKEN` (editor) / `UQ_STUDIO_READONLY_TOKEN` (viewer) with constant-time SHA-256 comparison & cookie CSRF guard. **Shipped v0.29.0 (#487; disabled by default on localhost)**
+  - public: Optional login token and viewer/editor permissions when exposing UQ Studio beyond localhost.
 - [~] **Perf budgets in CI.** Bundle per route, video bytes, Lighthouse floor on TV + phone. *Partially shipped: `scripts/check-bundle-budgets.mjs` gates gzip sizes per chunk (entry ≤480K, lazy ≤360K, CSS ≤115K, JS total ≤830K, video ≤34 MB, uq-core wasm ≤520K) — wired into CI; `CollectionsView` and `FullScreenPlayer` now lazy-split out of entry bundles. Still open: per-route CSS splitting for `styles.css`, Lighthouse floor on TV + phone.*
   - public: Automatic size and speed checks on every change so the app never gets heavier or slower without noticing.
 
@@ -239,6 +239,28 @@ editor users, not a bespoke toy.
   - internal: yes
 - [~] **True offline mode & 50k-song scale.** Smart auto-eviction, ≥85% storage manager UI, and 50k-song `LibraryIndex` benchmarks shipped (#483, #486; Rust/WASM decision: NO-GO for default flip, opt-in only). Full offline song/audio caching verification on real devices remains.
   - public: Keep singing smoothly with huge song libraries or no internet connection.
-- [x] **Studio access control.** Opt-in `UQ_STUDIO_TOKEN` (editor) / `UQ_STUDIO_READONLY_TOKEN` (viewer) with constant-time SHA-256 comparison & cookie CSRF guard (#487; disabled by default on localhost).
+- [x] **Studio access control.** Opt-in `UQ_STUDIO_TOKEN` (editor) / `UQ_STUDIO_READONLY_TOKEN` (viewer) with constant-time SHA-256 comparison & cookie CSRF guard. **Shipped v0.29.0 (#487; disabled by default on localhost)**
   - public: Optional login token and viewer/editor permissions when exposing UQ Studio beyond localhost.
 
+## Shipped (v0.27–v0.32)
+
+- [x] **Full-Screen Player redesign & background autoplay fix.** Calm layout, cover-width control alignment, blurred artwork backdrop, synced lyrics tab, vocals toggle, practice key/tempo sheet, Sing this next button polish, and stale-closure/synthetic-pause background autoplay fix with bounded `resolveNextPlayback`. **Shipped v0.27.0–v0.32.0 (#466, #467, #469–#474, #478, #482, #491, #503, #506, #513)**
+  - public: Cleaner full-screen player with synced lyrics, practice controls, aligned album art, and reliable background auto-advance.
+- [x] **Offline mode, smart downloads & pinning.** Smart auto-sync, pinned offline songs/playlists, auto-eviction, and ≥85% storage manager UI. **Shipped v0.26.1–v0.29.0 (#461, #462, #486)**
+  - public: Pin favourite songs for offline singing with automatic storage management.
+- [x] **Artist profile overhaul & collection art fixes.** Redesigned artist profiles and fixed broken/missing collection covers. **Shipped v0.28.0 (#475, #476)**
+  - public: Refreshed artist pages and more reliable collection cover art.
+- [x] **Android TV & Fire TV suite (PRs 1–8).** mDNS discovery, reconnect resilience, performance tuning, audio-latency calibration, dedicated `uqstage-tv.apk` + `uqstage-firetv.apk`, home/idle states, remote input bridge, and CI/specs. **Shipped v0.30.0 (#492–#499)**
+  - public: Dedicated Android TV and Fire TV apps with easier host discovery, audio sync, and remote navigation.
+- [x] **Mobile updater animations & `UpdatesPanel` extraction.** Smoother update transitions and progress states on mobile, plus extracted `UpdatesPanel`, `UpdatePill`, `RestartOverlay`, and `Toggle`. **Shipped v0.31.0–v0.32.0 (#504, #509)**
+  - public: Smoother update progress animations on phones.
+- [x] **Atomic server writes.** Crash-safe `writeJsonAtomic` / atomic file replacement for settings, Studio projects, backups, and stage state. **Shipped v0.32.0 (#507)**
+  - internal: yes
+- [x] **Rust `crates/uq-core` (PRs 6–9).** Inverted `LibraryIndex`, rebuilt release WASM (441.8 KB gz), and incremental `upsert_song`/`remove_song` with O(1) tail-append fast path. Opt-in only (`UQ_RUST_COLLECTIONS=1`). **Shipped v0.28.0–v0.32.0 (#480, #483, #511)**
+  - internal: yes
+- [x] **Typed message catalogue starter.** Added `web/src/messages.ts` and `t()` helper for gradual i18n extraction. **Shipped v0.32.0 (#510)**
+  - internal: yes
+- [x] **Docs & landing refresh.** Fixed truncated cookie/storage modal partial, balanced-div replacer, clean URLs, `icons.css` sync, and refreshed `features`, `android-tv`, `tv-cast`, `settings`, and `studio` guides. **Shipped v0.30.0–v0.32.0 (#501, #512)**
+  - public: Updated docs, clean page links, and fixed the storage settings dialog across the website.
+- [ ] **UQ Studio "New project" setup flow.** Background intake API (`ffprobe`/`ffmpeg`, BPM/key, duplicate detection, atomic cache, RBAC), Start/Analyse/Review wizard with always-visible Skip and drag-to-dashboard entry, LRCLIB lyrics auto-fill with Labs-gated AI tidy and Undo, 6 workflow presets with Next-steps checklist, and local-only transcription spec (in review: PRs #515–#519).
+  - public: A guided new-project flow for Studio with drag-and-drop import, automatic tempo/key detection, optional LRCLIB lyrics lookup, and workflow presets.
