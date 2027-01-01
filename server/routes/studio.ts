@@ -17,6 +17,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createStudioAuthMiddleware } from '../studioAuth.js';
 import type { RouteDeps } from '../index.js';
 
 /** Cached multi-resolution waveform overview — one ffmpeg decode per
@@ -116,6 +117,7 @@ function peaksFor(file: string, layer: string, dataDir: string): Promise<PeaksPa
 export function registerStudioRoutes(d: RouteDeps): void {
 const { STUDIO_PROJECTS_DIR, UQ_DATA_DIR, app, broadcastParty, chartFp, config, fileSafe, host, io, library, listStudioProjects, lyricsCache, matchPhrasesToSynced, normLyricWords, probeDurationSec, readStudioProject, requirePin, saveTrashMeta, server, songUltPath, studioIdFor, studioProjectPath, studioSlug, trashMove } = d;
 setStudioJobEmit(j => io.emit('studio:job', j));
+app.use('/api/studio', createStudioAuthMiddleware());
 
 app.get('/api/studio/projects', (_req, res) => {
   res.json({ projects: listStudioProjects() });

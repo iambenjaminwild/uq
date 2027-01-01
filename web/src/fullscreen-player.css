@@ -1255,3 +1255,209 @@ button.fs-lyric-line.active {
 .fs-player .mp-upnext-row.muted .upq-title {
   color: rgba(255, 255, 255, 0.92);
 }
+/* ---------- Calm mockup redesign: underline tabs, larger cover, minimal Q & 4-icon footer ---------- */
+.fs-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+.fs-seg-btn {
+  position: relative;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 10px 4px;
+  min-height: 44px;
+}
+.fs-seg-btn:hover {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.92);
+}
+.fs-seg-btn.active {
+  background: transparent;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: none;
+}
+.fs-seg-btn.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--fs-accent);
+}
+
+/* Larger cover in portrait (strictly bounded by container query box so it never overflows) */
+@media (orientation: portrait) and (max-width: 767px) {
+  .fs-art {
+    max-width: min(100%, 54vh);
+    max-height: min(100%, 54vh);
+  }
+  @supports (width: 100cqmin) {
+    .fs-art {
+      width: min(100cqw, 100cqh, 54vh);
+      height: min(100cqw, 100cqh, 54vh);
+      max-width: min(100cqw, 100cqh, 54vh);
+      max-height: min(100cqw, 100cqh, 54vh);
+    }
+  }
+  .fs-inner {
+    gap: 8px;
+    padding-left: 18px;
+    padding-right: 18px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .fs-body {
+    gap: 10px;
+  }
+  .fs-col-media {
+    gap: 10px;
+  }
+  .fs-col-controls {
+    width: 100%;
+    gap: 6px;
+  }
+}
+
+.fs-info {
+  min-width: 0;
+  flex: 1;
+}
+.fs-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fs-artist-btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.fs-artist-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fs-ctl-play,
+.fs-ctl-skip,
+.fs-ctl-sub {
+  flex-shrink: 0;
+}
+
+.fs-sing-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.fs-sing-btn {
+  padding: 0 18px;
+  min-height: 44px;
+  font-size: 0.875rem;
+}
+.fs-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.fs-q-btn {
+  border: 0;
+  background: transparent;
+  padding: 0 4px;
+  min-height: 44px;
+  font: 600 0.875rem/1 inherit;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.fs-q-btn:hover { text-decoration: underline; }
+.fs-q-btn.ok { color: #4ade80; }
+.fs-q-btn.warn { color: #fbbf24; }
+.fs-q-btn.low { color: #f87171; }
+.fs-q-btn.practice { color: var(--fs-accent-text); }
+
+/* Calm borderless 4-icon footer bar */
+.fs-foot {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  width: 100%;
+  padding-top: 0;
+  flex-shrink: 0;
+}
+.fs-foot-btn {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px;
+  min-height: 46px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.78);
+  font: 500 0.72rem/1.1 inherit;
+}
+.fs-foot-btn i {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+.fs-foot-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+.fs-foot-btn.active {
+  background: transparent;
+  border: 0;
+  color: var(--fs-accent-text);
+}
+.fs-foot-trunc {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Keep short landscape right column crisp without clipping the Play circle */
+@media (orientation: landscape) and (max-height: 500px) {
+  .fs-col-controls {
+    gap: 4px;
+    padding: 0;
+    justify-content: center;
+    overflow: visible;
+  }
+  .fs-ctl-play {
+    width: 52px;
+    height: 52px;
+    font-size: 1.5rem;
+  }
+  .fs-ctl-skip {
+    width: 44px;
+    height: 44px;
+    font-size: 1.15rem;
+  }
+  .fs-foot-btn {
+    min-height: 44px;
+    padding: 2px 4px;
+    gap: 2px;
+  }
+}
+

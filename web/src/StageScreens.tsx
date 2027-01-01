@@ -1,3 +1,4 @@
+import './stage.css';
 /** Phase screens for the stage phone — the big phase ternary extracted from
  *  StagePhone.tsx so the controller bundle lazy-loads it as a separate chunk.
  *  All shared state/actions arrive via the `ctx` bag built in StagePhone. */

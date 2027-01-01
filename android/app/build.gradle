@@ -35,6 +35,7 @@ android {
         phone {
             dimension 'device'
             buildConfigField 'boolean', 'UQ_STAGE_ONLY', 'false'
+            buildConfigField 'boolean', 'IS_FIRE_TV', 'false'
             buildConfigField 'String', 'APK_ASSET', '"ultraqueue.apk"'
             resValue 'string', 'app_name', 'UltraQueue'
         }
@@ -42,8 +43,23 @@ android {
             dimension 'device'
             applicationIdSuffix '.tv'
             buildConfigField 'boolean', 'UQ_STAGE_ONLY', 'true'
+            buildConfigField 'boolean', 'IS_FIRE_TV', 'false'
             buildConfigField 'String', 'APK_ASSET', '"uqstage-tv.apk"'
             resValue 'string', 'app_name', 'UQ Stage'
+        }
+        firetv {
+            dimension 'device'
+            applicationIdSuffix '.firetv'
+            buildConfigField 'boolean', 'UQ_STAGE_ONLY', 'true'
+            buildConfigField 'boolean', 'IS_FIRE_TV', 'true'
+            buildConfigField 'String', 'APK_ASSET', '"uqstage-firetv.apk"'
+            resValue 'string', 'app_name', 'UQ Stage'
+        }
+    }
+
+    sourceSets {
+        firetv {
+            java.srcDirs += 'src/tv/java'
         }
     }
 
