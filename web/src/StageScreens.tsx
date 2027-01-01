@@ -18,6 +18,8 @@ import type {
   StageTwistKind,
 } from './api';
 import { useLiveTel, useMicReading, subscribeMic, getMicReading } from './liveTel';
+import { useSpeechInput } from './useSpeechInput';
+import { parseVoiceAnswer } from './hitlistVoice';
 import { beatToSec } from './chartUtils';
 import { midiToNoteName } from './stagePitch';
 import type { SelectSong } from './stageSongs';
@@ -3424,6 +3426,24 @@ function HitListPad({ songs, deadline, onSubmit, onType }: {
 }) {
   const [song, setSong] = useState('');
   const [artist, setArtist] = useState('');
+  const speech = useSpeechInput();
+  const [interim, setInterim] = useState('');
+  const [voiceHint, setVoiceHint] = useState('');
+  const voiceFill = (transcript: string) => {
+    setInterim('');
+    const parsed = parseVoiceAnswer(transcript, songs);
+    if (!parsed.song && !parsed.artist) {
+      setVoiceHint(`Didn't catch a title in “${transcript}” — try again or type it`);
+      return;
+    }
+    if (parsed.song) setSong(parsed.song);
+    if (parsed.artist) setArtist(parsed.artist);
+    setVoiceHint(
+      parsed.song && parsed.artist ? `Heard “${parsed.song}” by “${parsed.artist}” — lock it in!`
+        : parsed.song ? `Heard “${parsed.song}” — lock it in!`
+        : `Heard artist “${parsed.artist}” — add the song to score it`,
+    );
+  };
   const titles = useMemo(() => [...new Set(songs.map(s => s.title.trim()).filter(Boolean))].sort(), [songs]);
   const artists = useMemo(() => [...new Set(songs.map(s => s.artist.trim()).filter(Boolean))].sort(), [songs]);
   const left = deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : null;
@@ -3464,9 +3484,35 @@ function HitListPad({ songs, deadline, onSubmit, onType }: {
       <datalist id="stage-hl-artists">
         {artists.map(a => <option key={a} value={a} />)}
       </datalist>
-      <button type="submit" className="stage-big-btn gold" disabled={!song.trim() && !artist.trim()}>
-        <i className="bi bi-lock-fill" /> Lock it in{left != null ? ` (${left}s)` : ''}
-      </button>
+      <div className="stage-hl-pad-actions">
+        {speech.available && (
+          <button
+            type="button"
+            className={`stage-hl-mic${speech.listening ? ' listening' : ''}`}
+            title={speech.listening ? 'Listening… say the song, then the artist if you know it' : 'Say your answer'}
+            aria-label="Say your answer"
+            onClick={() => {
+              if (speech.listening) { speech.stop(); return; }
+              setVoiceHint('');
+              speech.start(voiceFill, setInterim);
+            }}
+          >
+            <i className={`bi ${speech.listening ? 'bi-mic-fill' : 'bi-mic'}`} />
+            {speech.listening ? 'Listening…' : 'Say it'}
+          </button>
+        )}
+        <button type="submit" className="stage-big-btn gold" disabled={!song.trim() && !artist.trim()}>
+          <i className="bi bi-lock-fill" /> Lock it in{left != null ? ` (${left}s)` : ''}
+        </button>
+      </div>
+      {speech.listening && (
+        <div className="stage-hl-voice-live">
+          <span className="stage-hl-voice-dot" />
+          {interim ? <em>{interim}</em> : <span className="muted">Say the song title — the artist is a bonus…</span>}
+        </div>
+      )}
+      {voiceHint && !speech.listening && <div className="stage-hl-voice-hint">{voiceHint}</div>}
+      {speech.error === 'not-allowed' && <div className="stage-hl-voice-hint">Microphone blocked — allow mic access or type instead</div>}
     </form>
   );
 }

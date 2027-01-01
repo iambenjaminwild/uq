@@ -2725,3 +2725,30 @@
 }
 .stage-qr-toggle:hover { opacity: 1; }
 .stage-qr-alt { font-size: .68rem; opacity: .75; max-width: 240px; }
+
+/* Hit List voice answer input */
+.stage-hl-pad-actions { display: flex; gap: 10px; align-items: stretch; }
+.stage-hl-pad-actions .stage-big-btn { flex: 1; }
+.stage-hl-mic {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 12px 18px; border-radius: 14px; cursor: pointer;
+  border: 2px solid rgba(139,92,246,.55); background: rgba(139,92,246,.14);
+  color: #c4b5fd; font-weight: 800; font-size: 1rem; white-space: nowrap;
+}
+.stage-hl-mic:hover { background: rgba(139,92,246,.26); }
+.stage-hl-mic.listening {
+  border-color: #f43f5e; color: #fda4af; background: rgba(244,63,94,.16);
+  animation: stageHlMicPulse 1.1s ease-in-out infinite;
+}
+@keyframes stageHlMicPulse { 50% { box-shadow: 0 0 0 8px rgba(244,63,94,.12); } }
+.stage-hl-voice-live {
+  display: flex; align-items: center; gap: 9px; padding: 4px 6px;
+  font-size: .95rem; color: #e9d5ff;
+}
+.stage-hl-voice-live em { font-style: italic; }
+.stage-hl-voice-dot {
+  width: 9px; height: 9px; border-radius: 50%; background: #f43f5e; flex: none;
+  animation: stageHlVoiceDot 1s ease-in-out infinite;
+}
+@keyframes stageHlVoiceDot { 50% { opacity: .3; } }
+.stage-hl-voice-hint { font-size: .9rem; color: #a7f3d0; padding: 2px 6px; }
