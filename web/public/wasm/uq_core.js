@@ -210,6 +210,28 @@ export function parseUlt(txt, duration_s) {
 }
 
 /**
+ * @param {string} id
+ * @returns {boolean}
+ */
+export function removeLibrarySong(id) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const ptr0 = passStringToWasm0(id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.removeLibrarySong(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        if (r2) {
+            throw takeFromExternrefTable0(r1);
+        }
+        return r0 !== 0;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
  * @param {string} song_guess
  * @param {string} artist_guess
  * @param {string} title
@@ -246,6 +268,30 @@ export function scoreAnswer(song_guess, artist_guess, title, artist) {
 export function singPoints(accuracy_pct, max) {
     const ret = wasm.singPoints(accuracy_pct, max);
     return ret;
+}
+
+/**
+ * @param {any} song
+ * @param {number} plays
+ * @param {number} last_sung_at
+ * @param {number} best_score
+ * @param {number | null} [now]
+ * @returns {number}
+ */
+export function upsertLibrarySong(song, plays, last_sung_at, best_score, now) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        wasm.upsertLibrarySong(retptr, song, plays, last_sung_at, best_score, !isLikeNone(now), isLikeNone(now) ? 0 : now);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        if (r2) {
+            throw takeFromExternrefTable0(r1);
+        }
+        return r0 >>> 0;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
 }
 function __wbg_get_imports() {
     const import0 = {

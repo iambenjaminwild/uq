@@ -11,6 +11,8 @@ interface UqCoreServerWasm {
   evalCollection: (col: unknown, ctx: unknown) => { ids: string[]; matched?: number };
   loadLibraryIndex?: (ctx: unknown) => number;
   evalIndexed?: (col: unknown) => { ids: string[]; matched?: number };
+  upsertLibrarySong?: (song: unknown, plays: number, lastSungAt: number, bestScore: number, now?: number) => number;
+  removeLibrarySong?: (id: string) => boolean;
   clearLibraryIndex?: () => void;
 }
 
@@ -85,6 +87,35 @@ export function syncLibraryIndex(ctx: CollectionCtx): { ok: boolean; count: numb
     indexedReady = false;
     indexedCount = 0;
     return { ok: false, count: 0, elapsedMs: performance.now() - t0 };
+  }
+}
+
+/** Incrementally upsert a single song into the resident WASM `LibraryIndex`. */
+export function upsertIndexedSong(
+  song: CollectionCtx['songs'][number],
+  plays = 0,
+  lastSungAt = 0,
+  bestScore = 0,
+  now?: number,
+): boolean {
+  if (!rustCollectionsEnabled() || !indexedReady || !cached?.upsertLibrarySong) return false;
+  try {
+    indexedCount = cached.upsertLibrarySong(song, plays, lastSungAt, bestScore, now);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Incrementally remove a single song from the resident WASM `LibraryIndex`. */
+export function removeIndexedSong(id: string): boolean {
+  if (!rustCollectionsEnabled() || !indexedReady || !cached?.removeLibrarySong) return false;
+  try {
+    const removed = cached.removeLibrarySong(id);
+    if (removed && indexedCount > 0) indexedCount--;
+    return removed;
+  } catch {
+    return false;
   }
 }
 
