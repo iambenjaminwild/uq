@@ -479,6 +479,9 @@ return v.call(this,u,o);};}});
         fun getApkAsset(): String = APK_ASSET
 
         @JavascriptInterface
+        fun getAudioLatencyMs(): Int = TvAudioLatency.getOutputLatencyMs(this@MainActivity)
+
+        @JavascriptInterface
         fun isLowRam(): Boolean = TvPerformance.isLowRamDevice(this@MainActivity)
 
         @JavascriptInterface
