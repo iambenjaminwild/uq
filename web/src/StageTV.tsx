@@ -1,3 +1,4 @@
+import './stage.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TEXT_SCALES, applyHighContrast, applyTextScale, restoreDeviceDisplay, saveTvDisplay, tvHighContrast, tvTextScale, tvTheme, saveTvTheme, resolveTvTheme, type StageThemePref } from './a11y';
 import {
