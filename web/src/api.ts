@@ -998,6 +998,10 @@ export const api = {
     req<{ ok: boolean; job: import('./studioIntakeLogic').IntakeJob }>('POST', '/api/studio/projects/intake', body),
   studioGetIntakeJob: (jobId: string) =>
     req<{ job: import('./studioIntakeLogic').IntakeJob }>('GET', `/api/studio/projects/intake/${encodeURIComponent(jobId)}`),
+  studioIntakeLyrics: (body: { artist: string; title: string; durationS?: number | null }) =>
+    req<import('./studioIntakeLogic').LyricsAutoFillResult>('POST', '/api/studio/projects/intake/lyrics', body),
+  studioIntakeAiTidy: (body: { title?: string; artist?: string; genre?: string; lyricsSample?: string }) =>
+    req<{ title?: string; artist?: string; language?: string; genre?: string; notes?: string; leavesMachine: string }>('POST', '/api/studio/projects/intake/ai-tidy', body),
   studioStartIntakeFile: async (file: File): Promise<{ ok: boolean; job: import('./studioIntakeLogic').IntakeJob }> => {
     const form = new FormData();
     form.append('file', file, file.name);

@@ -74,6 +74,27 @@ export interface IntakeJob {
 
 export type FieldDecision = 'pending' | 'accepted' | 'cleared';
 
+export interface LyricsAutoFillResult {
+  state: 'synced' | 'plain' | 'none';
+  source: 'lrclib' | 'none';
+  trackName?: string;
+  artistName?: string;
+  durationS?: number;
+  syncedLyrics?: string;
+  plainLyrics?: string;
+  preview: string;
+  lineCount: number;
+  leavesMachine: string;
+}
+
+export interface AutoFillSnapshot {
+  values: Partial<Record<IntakeFieldKey, string>>;
+  suggestions: Partial<Record<IntakeFieldKey, IntakeFieldSuggestion>>;
+  decisions: Partial<Record<IntakeFieldKey, FieldDecision>>;
+  lyrics: LyricsAutoFillResult | null;
+  leavesMachine: string;
+}
+
 export interface WizardState {
   step: WizardStep;
   job: IntakeJob | null;
@@ -88,6 +109,10 @@ export interface WizardState {
   leavesMachine: string;
   /** True when user clicked "Continue in editor while analysing". */
   backgrounded: boolean;
+  /** Last LRCLIB lookup result (synced / plain / none) with preview text. */
+  lyrics: LyricsAutoFillResult | null;
+  /** Pre-auto-fill snapshot for "Undo auto-fill". */
+  autoFillSnapshot: AutoFillSnapshot | null;
 }
 
 export type WizardAction =
@@ -101,6 +126,13 @@ export type WizardAction =
   | { type: 'SET_FOLDER'; folder: string }
   | { type: 'SET_ERROR'; error: string | null }
   | { type: 'BACKGROUND' }
+  | {
+      type: 'AUTOFILL_APPLY';
+      suggestions?: Partial<Record<IntakeFieldKey, IntakeFieldSuggestion>>;
+      lyrics?: LyricsAutoFillResult | null;
+      leavesMachine?: string;
+    }
+  | { type: 'AUTOFILL_UNDO' }
   | { type: 'RESET' };
 
 export function initialWizardState(folder = ''): WizardState {
@@ -115,6 +147,8 @@ export function initialWizardState(folder = ''): WizardState {
     error: null,
     leavesMachine: 'Nothing leaves your machine during intake.',
     backgrounded: false,
+    lyrics: null,
+    autoFillSnapshot: null,
   };
 }
 
@@ -206,6 +240,47 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
 
     case 'BACKGROUND':
       return { ...state, backgrounded: true };
+
+    case 'AUTOFILL_APPLY': {
+      const snapshot: AutoFillSnapshot = state.autoFillSnapshot ?? {
+        values: { ...state.values },
+        suggestions: { ...state.suggestions },
+        decisions: { ...state.decisions },
+        lyrics: state.lyrics,
+        leavesMachine: state.leavesMachine,
+      };
+      const nextSuggestions = { ...state.suggestions };
+      const nextDecisions = { ...state.decisions };
+      if (action.suggestions) {
+        for (const k of INTAKE_FIELD_ORDER) {
+          const incoming = action.suggestions[k];
+          if (!incoming) continue;
+          nextSuggestions[k] = incoming;
+          if (!nextDecisions[k] || nextDecisions[k] === 'cleared') nextDecisions[k] = 'pending';
+        }
+      }
+      return {
+        ...state,
+        suggestions: nextSuggestions,
+        decisions: nextDecisions,
+        lyrics: action.lyrics !== undefined ? action.lyrics : state.lyrics,
+        leavesMachine: action.leavesMachine ?? state.leavesMachine,
+        autoFillSnapshot: snapshot,
+      };
+    }
+
+    case 'AUTOFILL_UNDO': {
+      if (!state.autoFillSnapshot) return state;
+      return {
+        ...state,
+        values: { ...state.autoFillSnapshot.values },
+        suggestions: { ...state.autoFillSnapshot.suggestions },
+        decisions: { ...state.autoFillSnapshot.decisions },
+        lyrics: state.autoFillSnapshot.lyrics,
+        leavesMachine: state.autoFillSnapshot.leavesMachine,
+        autoFillSnapshot: null,
+      };
+    }
 
     case 'RESET':
       return initialWizardState(state.folder);

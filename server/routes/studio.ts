@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createStudioAuthMiddleware } from '../studioAuth.js';
 import { createIntakeManager, parseMultipartFile } from '../studioIntake.js';
+import { buildAiTidySuggestions, lookupLrclibForIntake } from '../studioAutofill.js';
 import type { RouteDeps } from '../index.js';
 
 /** Cached multi-resolution waveform overview — one ffmpeg decode per
@@ -116,7 +117,7 @@ function peaksFor(file: string, layer: string, dataDir: string): Promise<PeaksPa
 
 
 export function registerStudioRoutes(d: RouteDeps): void {
-const { STUDIO_PROJECTS_DIR, UQ_DATA_DIR, app, broadcastParty, chartFp, config, fileSafe, host, io, library, listStudioProjects, lyricsCache, matchPhrasesToSynced, normLyricWords, probeDurationSec, readStudioProject, requirePin, saveTrashMeta, server, songUltPath, studioIdFor, studioProjectPath, studioSlug, trashMove } = d;
+const { STUDIO_PROJECTS_DIR, UQ_DATA_DIR, app, broadcastParty, chartFp, config, fileSafe, host, io, labs, library, listStudioProjects, lyricsCache, matchPhrasesToSynced, normLyricWords, probeDurationSec, readStudioProject, requirePin, saveTrashMeta, server, songUltPath, studioIdFor, studioProjectPath, studioSlug, trashMove } = d;
 setStudioJobEmit(j => io.emit('studio:job', j));
 app.use('/api/studio', createStudioAuthMiddleware());
 
@@ -275,6 +276,34 @@ app.post('/api/studio/projects/intake', express.raw({ type: 'multipart/form-data
     : {};
   const job = intakeManager.startJsonIntake(payload);
   res.status(202).json({ ok: true, job });
+});
+
+app.post('/api/studio/projects/intake/lyrics', async (req, res) => {
+  const artist = typeof req.body?.artist === 'string' ? req.body.artist : '';
+  const title = typeof req.body?.title === 'string' ? req.body.title : '';
+  const durationS = typeof req.body?.durationS === 'number' ? req.body.durationS : null;
+  if (!title.trim()) {
+    res.status(400).json({ error: 'title is required for LRCLIB lookup' });
+    return;
+  }
+  const result = await lookupLrclibForIntake({ artist, title, durationS });
+  res.json(result);
+});
+
+app.post('/api/studio/projects/intake/ai-tidy', (req, res) => {
+  const labsAiEnabled = Boolean(labs.enabled && (labs.cleanup || labs.suggester));
+  const out = buildAiTidySuggestions({
+    title: typeof req.body?.title === 'string' ? req.body.title : undefined,
+    artist: typeof req.body?.artist === 'string' ? req.body.artist : undefined,
+    genre: typeof req.body?.genre === 'string' ? req.body.genre : undefined,
+    lyricsSample: typeof req.body?.lyricsSample === 'string' ? req.body.lyricsSample : undefined,
+    labsAiEnabled,
+  });
+  if (!out.enabled) {
+    res.status(403).json({ error: out.reason, labsDisabled: true });
+    return;
+  }
+  res.json(out.suggestions);
 });
 
 app.get('/api/studio/projects/intake/:jobId', (req, res) => {
