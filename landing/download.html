@@ -427,18 +427,20 @@
           </div>
         </div>
         <div class="dl-card">
-          <h3><i class="bi bi-tv"></i> Android TV / Google TV (UQ Stage)</h3>
-          <p>Separate UQ Stage-only TV build — Leanback TV banner, landscape fullscreen launch, D-pad focus rings &amp; Back exit guard.</p>
+          <h3><i class="bi bi-tv"></i> Android TV / Google TV / Fire TV (UQ Stage)</h3>
+          <p>Separate UQ Stage-only TV builds — Leanback TV banner, landscape fullscreen launch, D-pad focus rings &amp; Back exit guard. Fire TV uses its own Google-free flavor.</p>
           <div class="dl-btns">
             <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/uqstage-tv.apk"><i class="bi bi-download"></i>uqstage-tv.apk</a>
+            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases/latest/download/uqstage-firetv.apk"><i class="bi bi-fire"></i>uqstage-firetv.apk</a>
             <a class="btn btn-ghost" href="/docs/guide/android-tv/"><i class="bi bi-book"></i>TV guide</a>
           </div>
           <details class="mac-help">
             <summary><i class="bi bi-terminal"></i> Sideload via ADB or Downloader</summary>
             <ol class="mac-steps">
-              <li><span class="ms-n">1</span><div>Enable <strong>Install unknown apps</strong> for your Downloader/file manager app or enable ADB debugging on your TV.</div></li>
-              <li><span class="ms-n">2</span><div>Install over ADB from your computer: <div class="sh" style="margin-top:6px"><code>adb install -r uqstage-tv.apk</code><button class="copy" data-copy="adb install -r uqstage-tv.apk" title="Copy"><i class="bi bi-clipboard"></i></button></div></div></li>
-              <li><span class="ms-n">3</span><div>Launch <strong>UQ Stage</strong> from the TV home row, pick <strong>Find my server on Wi-Fi</strong>, and press <strong>Menu</strong> anytime to switch servers.</div></li>
+              <li><span class="ms-n">1</span><div>Enable <strong>Install unknown apps</strong> for Downloader / your file manager, or enable ADB debugging on your TV (Settings → Developer options).</div></li>
+              <li><span class="ms-n">2</span><div>Install over ADB from your computer: <div class="sh" style="margin-top:6px"><code>adb install -r uqstage-tv.apk</code><button class="copy" data-copy="adb install -r uqstage-tv.apk" title="Copy"><i class="bi bi-clipboard"></i></button></div><div class="sh" style="margin-top:6px"><code>adb install -r uqstage-firetv.apk</code><button class="copy" data-copy="adb install -r uqstage-firetv.apk" title="Copy"><i class="bi bi-clipboard"></i></button></div></div></li>
+              <li><span class="ms-n">3</span><div>On Fire TV with the <strong>Downloader</strong> app, enter the latest release APK URL above (short AFTVnews Downloader code pending registration — see the TV guide).</div></li>
+              <li><span class="ms-n">4</span><div>Launch <strong>UQ Stage</strong>, pick <strong>Find my server on Wi-Fi</strong>, and press <strong>Menu</strong> anytime for server setup or diagnostics.</div></li>
             </ol>
           </details>
         </div>

@@ -32,13 +32,14 @@ jobs:
         with:
           gradle-version: '8.10'
 
-      - name: Build Phone & TV APKs
-        run: gradle -p android assemblePhoneDebug assembleTvDebug
+      - name: Build Phone, Android TV & Fire TV APKs
+        run: gradle -p android assemblePhoneDebug assembleTvDebug assembleFiretvDebug
 
       - name: Stage APKs
         run: |
           cp android/app/build/outputs/apk/phone/debug/app-phone-debug.apk ultraqueue.apk
           cp android/app/build/outputs/apk/tv/debug/app-tv-debug.apk uqstage-tv.apk
+          cp android/app/build/outputs/apk/firetv/debug/app-firetv-debug.apk uqstage-firetv.apk
 
       - uses: actions/upload-artifact@v7
         with:
@@ -50,7 +51,12 @@ jobs:
           name: uqstage-tv-apk
           path: uqstage-tv.apk
 
-      # attach both APKs to the release — from a release event, or a manual
+      - uses: actions/upload-artifact@v7
+        with:
+          name: uqstage-firetv-apk
+          path: uqstage-firetv.apk
+
+      # attach all APKs to the release — from a release event, or a manual
       # dispatch given a tag
       - name: Attach APKs to release
         if: github.event_name == 'release' || inputs.tag != ''
@@ -58,4 +64,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
-          gh release upload "$TAG" ultraqueue.apk uqstage-tv.apk --clobber -R "${{ github.repository }}"
+          gh release upload "$TAG" ultraqueue.apk uqstage-tv.apk uqstage-firetv.apk --clobber -R "${{ github.repository }}"
