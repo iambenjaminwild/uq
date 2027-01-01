@@ -80,3 +80,29 @@ You can view this guide directly on the TV inside **UQ Stage Settings → Remote
 - **Phone mics on plain HTTP LAN:** Android WebView proxies plain `http://`
   servers through a virtual `https://uqapp.local` secure context so microphone
   capture and service workers keep working.
+
+## Amazon Fire TV (`uqstage-firetv.apk`)
+
+Fire TV uses its own **`firetv`** flavor (`uk.co.benjaminwild.ultraqueue.firetv`)
+with **no Google Play Services** and `android.software.leanback` marked optional
+so it installs cleanly on Fire OS 7 / 8 devices.
+
+- **Self-updater:** checks GitHub releases specifically for `uqstage-firetv.apk`
+  (`BuildConfig.APK_ASSET`), keeping Fire TV separate from `uqstage-tv.apk` and
+  `ultraqueue.apk`.
+- **Downloader app:** open **Downloader by AFTVnews**, allow unknown apps under
+  *Settings → My Fire TV → Developer Options → Install unknown apps*, and paste
+  the latest `uqstage-firetv.apk` release URL (register a short numeric
+  Downloader code via `go.aftvnews.com` once your first Fire TV release is
+  published and record it here).
+
+## Tested devices
+
+| Device | OS / Runtime | Flavor | Resolution | Status | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Nvidia Shield TV Pro | Android TV 11 | `tv` | 4K (1080p logical) | Pending hardware test | Primary 60 fps reference target |
+| Chromecast with Google TV (4K) | Google TV 12 / 14 | `tv` | 4K (1080p logical) | Pending hardware test | Enable auto `?lite=1` if RAM pressure |
+| Sony / TCL Google TV | Google TV 11+ | `tv` | 1080p / 4K | Pending hardware test | Enable TV **Game Mode** for lowest latency |
+| Fire TV Stick 4K / 4K Max | Fire OS 7 / 8 | `firetv` | 4K (1080p logical) | Pending hardware test | Google-free APK via Downloader / ADB |
+| Fire TV Stick Lite | Fire OS 7 | `firetv` | 1080p | Pending hardware test | Low-RAM device — auto `?lite=1` recommended |
+
