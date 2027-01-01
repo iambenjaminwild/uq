@@ -70,19 +70,48 @@ The settings-toggle state saved in the UI wins over `config.json`'s
   relay connection.
 - Message payloads are never logged.
 
+## Latency budget (~30 Hz pitch frames over WSS)
+
+Pitch frames travel at roughly **30 Hz** (`33 ms` interval, ~60 bytes JSON per frame ≈ `1.8 KB/s` per singer).
+
+| Path | Typical RTT | Scoring feel | Recommendation |
+|---|---:|---|---|
+| **Local LAN (`http://` / `ws://`)** | `5–25 ms` | Tight, instant pitch bar | Best when guests share your Wi-Fi |
+| **Relay — same region (`wss://`)** | `25–80 ms` | Excellent | Default online join experience |
+| **Relay — cross-region (`wss://`)** | `80–180 ms` | Good | Use calibration wizard for phone mic offset |
+| **High latency / cellular edge** | `> 180 ms` | Noticeable lag warning | Switch to local Wi-Fi QR when possible |
+
+## Protocol compatibility & observability
+
+- **Protocol negotiation:** `POST /api/rooms` accepts an optional `proto` integer and returns `{ proto, minProto }` so older self-hosted UQ servers stay compatible after a relay deploy.
+- **Health & metrics endpoints:**
+  - `GET /api/health` → `{ ok, service, version, commit, proto, minProto, ts }`
+  - `GET /api/metrics` → per-isolate counters (`roomsCreated`, `wsHostUpgrades`, `wsPhoneUpgrades`, `messagesForwarded`, `rateLimited`, `errors`, `reconnects`, `uptimeMs`, `maxRoomsPerWorker`).
+- **Alerting:** point any uptime monitor (Uptime Kuma, Better Stack, Cloudflare Health Checks) at `GET /api/health` every 60s and alert on non-200 or `ok !== true`.
+
 ## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
-| Pill says *Offline — retrying* | Check outbound HTTPS to the relay; firewalls blocking 443/WSS will show this. The local QR is used meanwhile. |
+| Pill says *Offline — retrying* | Check outbound HTTPS to the relay; firewalls blocking 443/WSS will show this. The local Wi-Fi QR activates automatically and **guests already singing can keep playing**. |
 | Room code changed mid-party | The room expired and re-registered — the TV QR updates itself; new joiners use the new code. |
 | Test connection fails | Verify `relayUrl` (must be `https://`), then check DNS/outbound connectivity. |
 | Guest sees "Room closed" | Stage was closed or the room expired (60s of host silence / 12h max). Re-open Stage for a fresh code. |
+| High latency warning (>180 ms) | Guests on cellular or distant regions can switch to the local Wi-Fi QR when in the room. |
 
-## Self-hosting the relay
+## Self-hosting the relay (copy-paste)
 
-The relay is the open-source [`iambenjaminwild/uq-play`](https://github.com/iambenjaminwild/uq-play)
-project — a Cloudflare Worker + Durable Object. Deploy your own copy
-(`npm run deploy`, see its `docs/DEPLOY.md`), then set `relayUrl` in
-`config.json` (or `UQ_RELAY_URL`) to your worker. Everything else works
-identically.
+The relay is the open-source [`iambenjaminwild/uq-play`](https://github.com/iambenjaminwild/uq-play) project (Cloudflare Worker + Durable Object).
+
+```bash
+git clone https://github.com/iambenjaminwild/uq-play.git
+cd uq-play
+npm install
+npm run build
+wrangler secret put HOST_TOKEN_SECRET   # paste a random 32+ char secret
+npm run deploy                          # prints https://uq-play.<subdomain>.workers.dev
+curl -fsS https://uq-play.<subdomain>.workers.dev/api/health
+```
+
+Then set `UQ_RELAY_URL=https://uq-play.<subdomain>.workers.dev` (or `relayUrl` in `config.json`) on your UQ server and enable **Settings → UQ Stage → Online Join**. See `uq-play/docs/DEPLOY.md` and `uq-play/docs/LATENCY-AND-SELFHOST.md` for custom domains, R2 share cards, load testing, and alerting.
+
