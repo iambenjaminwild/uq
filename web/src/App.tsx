@@ -5456,6 +5456,20 @@ const UPDATE_STEP_PCT: Record<string, number> = {
   starting: 4, 'git pull': 25, download: 25, extract: 40,
   'installing dependencies': 62, 'building web app': 85, restart: 97,
 };
+const UPDATE_STAGES = [
+  { id: 'fetch', label: 'Fetch', icon: 'bi-cloud-arrow-down' },
+  { id: 'deps', label: 'Packages', icon: 'bi-box-seam' },
+  { id: 'build', label: 'Build', icon: 'bi-hammer' },
+  { id: 'restart', label: 'Restart', icon: 'bi-arrow-repeat' },
+] as const;
+function updateStageIndex(step: string | undefined, state: string | undefined): number {
+  if (state === 'needs-restart') return 4;
+  if (!step || step === 'starting' || step === 'git pull' || step === 'download' || step === 'extract') return 0;
+  if (step === 'installing dependencies') return 1;
+  if (step === 'building web app') return 2;
+  if (step === 'restart') return 3;
+  return 0;
+}
 
 /** Floating corner pill while a UQ update installs — survives closing Settings. */
 function UpdatePill({ onOpen }: { onOpen: () => void }) {
@@ -5482,11 +5496,17 @@ function UpdatePill({ onOpen }: { onOpen: () => void }) {
   return (
     <>
       {job.state === 'needs-restart' && <RestartOverlay />}
-      <button type="button" className={`uq-update-pill ${job.state}`} onClick={onOpen}
-        title={job.state === 'error' ? 'Update failed — tap for details' : 'Update progress — tap for details'}>
-        <i className={`bi ${job.state === 'error' ? 'bi-exclamation-triangle' : 'bi-arrow-repeat spinning'}`} />
-        <span>
-          {job.state === 'running' && <>Updating UQ{job.version ? ` to v${job.version}` : ''} — {job.step || 'working'} <b>{pct}%</b></>}
+      <button
+        type="button"
+        className={`uq-update-pill ${job.state}`}
+        style={{ '--upd-pct': `${pct}%` } as CSSProperties}
+        onClick={onOpen}
+        aria-live="polite"
+        title={job.state === 'error' ? 'Update failed — tap for details' : 'Update progress — tap for details'}
+      >
+        <i className={`bi ${job.state === 'error' ? 'bi-exclamation-triangle' : job.state === 'needs-restart' ? 'bi-check-circle-fill' : 'bi-arrow-repeat upd-spin'}`} aria-hidden="true" />
+        <span className="uq-update-pill-txt">
+          {job.state === 'running' && <>Updating UQ{job.version ? ` to v${job.version}` : ''} — {job.step || 'working'} <b className="upd-pct">{pct}%</b></>}
           {job.state === 'needs-restart' && 'Update installed — restarting…'}
           {job.state === 'error' && 'Update failed — tap for details'}
         </span>
@@ -5534,6 +5554,7 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
   const job = u?.job;
   const [showLog, setShowLog] = useState(false);
   const jobPct = job?.state === 'running' ? (UPDATE_STEP_PCT[job.step] ?? 10) : job?.state === 'needs-restart' ? 100 : 0;
+  const activeStage = updateStageIndex(job?.step, job?.state);
   const hasUpdate = !!(u && !u.upToDate && u.latest);
   const canInstall = hasUpdate && job?.state !== 'running' && job?.state !== 'needs-restart';
   const lockedByPin = pinSet && !isHost;
@@ -5553,19 +5574,43 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
     return (
       <div className="upd-panel">
         <div className="upd-card upd-installing">
-          <div className="upd-icon"><i className="bi bi-arrow-repeat" /></div>
-          <div className="grow">
-            <strong>Installing {job?.version ?? u?.latest?.tag ?? 'update'}…</strong>
-            <span className="muted small">{job?.step || 'starting'}</span>
-            <div className="upd-bar"><div className="upd-bar-fill" style={{ width: `${jobPct}%` }} /></div>
+          <div className="upd-card-head">
+            <div className="upd-icon upd-icon-pulse"><i className="bi bi-arrow-repeat" aria-hidden="true" /></div>
+            <div className="grow">
+              <div className="upd-head-row">
+                <strong>Installing {job?.version ?? u?.latest?.tag ?? 'update'}…</strong>
+                <span className="upd-pct">{jobPct}%</span>
+              </div>
+              <span className="muted small upd-step-label" key={job?.step || 'starting'}>{job?.step || 'starting'}</span>
+              <div className="upd-bar" role="progressbar" aria-label="Update progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={jobPct}>
+                <div className="upd-bar-fill" style={{ width: `${jobPct}%` }} />
+              </div>
+            </div>
+            <button type="button" className="btn small upd-log-btn" aria-expanded={showLog} onClick={() => setShowLog(v => !v)}>
+              <i className={`bi bi-chevron-${showLog ? 'up' : 'down'}`} aria-hidden="true" /> Log
+            </button>
           </div>
-          <button type="button" className="btn small" onClick={() => setShowLog(v => !v)}>
-            <i className={`bi bi-chevron-${showLog ? 'up' : 'down'}`} /> Log
-          </button>
+          <ol className="upd-steps" aria-label="Update stages">
+            {UPDATE_STAGES.map((st, idx) => {
+              const cls = idx < activeStage ? 'done' : idx === activeStage ? 'active' : 'pending';
+              return (
+                <li key={st.id} className={`upd-step ${cls}`}>
+                  <span className="upd-step-dot" aria-hidden="true">
+                    <i className={`bi ${cls === 'done' ? 'bi-check-lg' : st.icon}`} />
+                  </span>
+                  <span className="upd-step-txt">{st.label}</span>
+                </li>
+              );
+            })}
+          </ol>
         </div>
-        {showLog && job && job.log.length > 0 && (
-          <div ref={logRef} className="upd-log">
-            {job.log.join('\n')}
+        {job && job.log.length > 0 && (
+          <div className={`upd-log-wrap${showLog ? ' open' : ''}`} aria-hidden={!showLog}>
+            <div className="upd-log-inner">
+              <div ref={logRef} className="upd-log">
+                {job.log.join('\n')}
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -5654,10 +5699,10 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
       )}
 
       {job && (job.state === 'needs-restart' || job.state === 'error') && (
-        <div className="upd-card">
+        <div className={`upd-card upd-card-head${job.state === 'needs-restart' ? ' upd-done-card' : ' upd-err-card'}`}>
           {job.state === 'needs-restart' && (
             <>
-              <div className="upd-icon ok"><i className="bi bi-check-lg" /></div>
+              <div className="upd-icon ok"><i className="bi bi-check-lg" aria-hidden="true" /></div>
               <div className="grow">
                 <strong>Update installed</strong>
                 <span className="muted small">Restarting UltraQueue — the page returns in a few seconds…</span>
@@ -5667,22 +5712,26 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
           )}
           {job.state === 'error' && (
             <>
-              <div className="upd-icon bad"><i className="bi bi-exclamation-triangle" /></div>
+              <div className="upd-icon bad"><i className="bi bi-exclamation-triangle" aria-hidden="true" /></div>
               <div className="grow">
                 <strong>Update failed</strong>
                 <span className="muted small">{job.error}</span>
               </div>
             </>
           )}
-          <button type="button" className="btn small" onClick={() => setShowLog(v => !v)}>
-            <i className={`bi bi-chevron-${showLog ? 'up' : 'down'}`} /> Log
+          <button type="button" className="btn small upd-log-btn" aria-expanded={showLog} onClick={() => setShowLog(v => !v)}>
+            <i className={`bi bi-chevron-${showLog ? 'up' : 'down'}`} aria-hidden="true" /> Log
           </button>
         </div>
       )}
 
-      {showLog && job && job.log.length > 0 && (
-        <div ref={logRef} className="upd-log">
-          {job.log.join('\n')}
+      {job && job.log.length > 0 && (
+        <div className={`upd-log-wrap${showLog ? ' open' : ''}`} aria-hidden={!showLog}>
+          <div className="upd-log-inner">
+            <div ref={logRef} className="upd-log">
+              {job.log.join('\n')}
+            </div>
+          </div>
         </div>
       )}
 
@@ -6241,11 +6290,14 @@ function RestartOverlay() {
     return () => { clearInterval(iv); clearTimeout(t); };
   }, []);
   return (
-    <div className="restart-overlay">
-      <div className="upd-icon"><i className="bi bi-arrow-repeat" /></div>
-      <strong>UltraQueue is restarting…</strong>
-      <span className="muted">refreshing in {left}s</span>
-      <button className="chip" onClick={() => location.reload()}>Refresh now</button>
+    <div className="restart-overlay" role="dialog" aria-modal="true" aria-label="UltraQueue is restarting">
+      <div className="restart-card">
+        <div className="upd-icon upd-icon-pulse"><i className="bi bi-arrow-repeat" aria-hidden="true" /></div>
+        <strong>UltraQueue is restarting…</strong>
+        <span className="muted small upd-pct">Refreshing in {left}s</span>
+        <div className="restart-bar" aria-hidden="true"><div className="restart-bar-fill" /></div>
+        <button type="button" className="btn small primary restart-btn" onClick={() => location.reload()}>Refresh now</button>
+      </div>
     </div>
   );
 }
