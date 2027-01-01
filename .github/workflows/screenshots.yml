@@ -45,10 +45,12 @@ jobs:
           git checkout -b "$BR"
           git add docs/screenshots
           git commit -m "Regenerate docs screenshots${TAG:+ for $TAG}"
-          git push origin "$BR"
+          git push -f origin "$BR"
           if gh pr list --state open --head "$BR" --json number --jq length | grep -q '^[1-9]'; then
             echo "PR already open for $BR"; exit 0
           fi
-          gh pr create --base main \
+          if ! gh pr create --base main \
             --title "Regenerate docs screenshots${TAG:+ — $TAG}" \
-            --body "Automated refresh of \`docs/screenshots\` via \`scripts/screenshots.mjs\` (real server + fixture library + Playwright)."
+            --body "Automated refresh of \`docs/screenshots\` via \`scripts/screenshots.mjs\` (real server + fixture library + Playwright)."; then
+            echo "::warning::Pushed '$BR', but GitHub Actions is not permitted to create pull requests. Open it manually: https://github.com/${{ github.repository }}/compare/main...$BR?expand=1"
+          fi

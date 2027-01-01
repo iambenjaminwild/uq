@@ -33,6 +33,7 @@ jobs:
         with:
           name: visual-diff
           path: docs/visual-baseline/.diff
+          include-hidden-files: true
           if-no-files-found: ignore
 
   a11y:
@@ -96,6 +97,8 @@ jobs:
           if gh pr list --state open --head "$BR" --json number --jq length | grep -q '^[1-9]'; then
             echo "baseline PR already open"; exit 0
           fi
-          gh pr create --base main \
+          if ! gh pr create --base main \
             --title "Regenerate visual baselines" \
-            --body "Automated baseline refresh via \`scripts/visual-regression.mjs --update\` on the CI runner. Merge to re-arm the visual gate."
+            --body "Automated baseline refresh via \`scripts/visual-regression.mjs --update\` on the CI runner. Merge to re-arm the visual gate."; then
+            echo "::warning::Pushed '$BR', but GitHub Actions is not permitted to create pull requests. Open it manually: https://github.com/${{ github.repository }}/compare/main...$BR?expand=1"
+          fi
