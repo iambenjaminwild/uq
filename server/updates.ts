@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { writeJsonAtomic } from './atomicWrite.js';
 
 const run = promisify(execFile);
 
@@ -246,7 +247,7 @@ async function recordRollbackPoint(): Promise<void> {
       sha = stdout.trim();
     } catch { /* non-git install — the tag tarball path still rolls back */ }
     const point: RollbackPoint = { sha, version, tag: `v${version}`, at: Date.now() };
-    fs.writeFileSync(rollbackPath(), JSON.stringify(point));
+    writeJsonAtomic(rollbackPath(), point);
   } catch { /* unwritable tree — rollback won't be offered */ }
 }
 

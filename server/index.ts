@@ -4,6 +4,7 @@ import https from 'node:https';
 import fs from 'node:fs';
 import os from 'node:os';
 import { startMdnsAdvertiser } from './mdns.js';
+import { writeJsonAtomic } from './atomicWrite.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
@@ -359,8 +360,7 @@ function saveUqSettings(patch: Record<string, unknown>) {
   let saved: Record<string, unknown> = {};
   try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
   Object.assign(saved, patch);
-  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
-  fs.writeFileSync(settingsPath, JSON.stringify(saved, null, 2), 'utf8');
+  writeJsonAtomic(settingsPath, saved, 2);
 }
 
 /** Verify the host PIN — clients call this before storing it on a device. */
@@ -1379,7 +1379,7 @@ try {
   if (raw && typeof raw === 'object') state.trashMeta = raw;
 } catch { /* fresh */ }
 function saveTrashMeta() {
-  try { fs.writeFileSync(TRASH_META_FILE, JSON.stringify(state.trashMeta, null, 1)); } catch { /* ignore */ }
+  try { writeJsonAtomic(TRASH_META_FILE, state.trashMeta, 1); } catch { /* ignore */ }
 }
 function trashFolders(): string[] {
   try {
@@ -1492,7 +1492,7 @@ function runAutoBackup() {
     const file = path.join(AUTO_BACKUP_DIR, `ultraqueue-${new Date().toISOString().slice(0, 10)}.json`);
     if (fs.existsSync(file)) return; // today's dump already exists
     const bundle = buildBackupBundle(new Set([...Object.keys(BACKUP_PARTS), 'avatars', 'collectionArt']));
-    fs.writeFileSync(file, JSON.stringify(bundle));
+    writeJsonAtomic(file, bundle);
     const files = fs.readdirSync(AUTO_BACKUP_DIR)
       .filter(f => f.startsWith('ultraqueue-') && f.endsWith('.json')).sort();
     for (const f of files.slice(0, Math.max(0, files.length - 30)))
@@ -2652,7 +2652,7 @@ try {
   if (Array.isArray(raw)) state.uqHistory = raw.filter(e => e && typeof e.at === 'number');
 } catch { /* fresh */ }
 function saveHistory() {
-  try { fs.writeFileSync(HISTORY_FILE, JSON.stringify(state.uqHistory.slice(-500))); } catch { /* ignore */ }
+  try { writeJsonAtomic(HISTORY_FILE, state.uqHistory.slice(-500)); } catch { /* ignore */ }
 }
 function recordSung(song: Song | null, artist: string, title: string, singer: string, at = Date.now(), score?: number, partner?: string) {
   const last = state.uqHistory[state.uqHistory.length - 1];
@@ -2820,7 +2820,7 @@ try {
   if (Array.isArray(raw)) state.reactionLog = raw.filter(e => e && typeof e.at === 'number');
 } catch { /* fresh */ }
 function saveReactions() {
-  try { fs.writeFileSync(REACTIONS_FILE, JSON.stringify(state.reactionLog.slice(-2000))); } catch { /* ignore */ }
+  try { writeJsonAtomic(REACTIONS_FILE, state.reactionLog.slice(-2000)); } catch { /* ignore */ }
 }
 /** Record a reaction against whatever USDX reports playing right now. */
 function recordReaction(emoji: string) {
@@ -2934,7 +2934,7 @@ function persistStageSession(st: StageState) {
   state.stageSessionTimer = setTimeout(() => {
     state.stageSessionTimer = null;
     try {
-      if (st.active) fs.writeFileSync(STAGE_SESSION_FILE, JSON.stringify({ savedAt: Date.now(), state: st, autoplay: party.state.autoplay }));
+      if (st.active) writeJsonAtomic(STAGE_SESSION_FILE, { savedAt: Date.now(), state: st, autoplay: party.state.autoplay });
       else fs.rmSync(STAGE_SESSION_FILE, { force: true });
     } catch { /* non-fatal */ }
   }, 1500);
@@ -2998,7 +2998,7 @@ function readTournamentHistory(): TournamentHistoryEntry[] {
 }
 function recordTournamentHistory(e: TournamentHistoryEntry): void {
   const list = [e, ...readTournamentHistory()].slice(0, TRN_HISTORY_CAP);
-  try { fs.writeFileSync(TRN_HISTORY_FILE, JSON.stringify(list, null, 2)); } catch { /* non-fatal */ }
+  try { writeJsonAtomic(TRN_HISTORY_FILE, list, 2); } catch { /* non-fatal */ }
 }
 function loadSavedTournament(): { tournament: StageTournament; savedAt: number } | null {
   try {
@@ -3015,7 +3015,7 @@ function persistTournament(st: { tournament: StageTournament | null }): void {
   state.lastPersistedTrn = cur;
   try {
     if (cur) {
-      fs.writeFileSync(TRN_SAVE_FILE, JSON.stringify({ savedAt: Date.now(), tournament: cur }));
+      writeJsonAtomic(TRN_SAVE_FILE, { savedAt: Date.now(), tournament: cur });
       if (cur.champion && !prev?.champion) {
         recordTournamentHistory({
           id: cur.id, name: cur.name, finishedAt: Date.now(), outcome: 'champion',

@@ -13,6 +13,7 @@ import { playlistFileName, serializePlaylist } from '../playlists.js';
 import { sniffBytes } from '../sniff.js';
 import { normArtist } from '../stage.js';
 import { state } from '../state.js';
+import { writeJsonAtomic } from '../atomicWrite.js';
 import { jobCancelled, newStudioJob, patchJob } from '../studioJobs.js';
 import { backupOriginal, updateUltTags } from '../ult.js';
 import { ytdlpAudio } from '../usdb.js';
@@ -269,8 +270,7 @@ app.post('/api/library/:id/auto-chart', requirePin, async (req, res) => {
       phrases: chart.phrases,
       createdAt: Date.now(), updatedAt: Date.now(),
     };
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(proj, null, 1));
+    writeJsonAtomic(filePath, proj, 1);
     const notes = chart.phrases.flatMap(p => p.notes);
     patchJob(job, { status: 'done', pct: 100, detail: undefined });
     res.json({
