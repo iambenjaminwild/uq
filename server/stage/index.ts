@@ -311,6 +311,43 @@ export class StageRoom {
       settings: { ...this.state.settings },
       // Mission details stay server-side; each phone asks for its own (missionFor)
       missions: this.state.missions?.map(m => ({ playerId: m.playerId, name: m.name, kind: m.kind, text: '', target: 0, bonus: m.bonus, done: m.done })) ?? null,
+      // Spoiler safety: unrevealed Hit List rounds never carry the answer into
+      // shared state — the TV pulls audio/chart through the opaque clip routes.
+      // Locked answers are likewise stripped: correctness flags are the reveal's
+      // payoff and guess strings would let simultaneous-round teams copy each
+      // other. The one exception is the buzz winner's guess, which the TV shows
+      // publicly by design — stripping it would change the room experience.
+      hitlist: this.state.hitlist
+        ? {
+            ...this.state.hitlist,
+            rounds: this.state.hitlist.rounds.map(r => {
+              if (r.revealed) return { ...r };
+              const answers: typeof r.answers = {};
+              for (const [tid, a] of Object.entries(r.answers)) {
+                const publicGuess = r.buzzWinner === tid;
+                answers[tid] = {
+                  ...a,
+                  songGuess: publicGuess ? a.songGuess : undefined,
+                  artistGuess: publicGuess ? a.artistGuess : undefined,
+                  song: false, artist: false, points: 0, singBonus: 0,
+                };
+              }
+              const crowdGuesses: typeof r.crowdGuesses = {};
+              for (const [pid, g] of Object.entries(r.crowdGuesses ?? {})) {
+                crowdGuesses[pid] = { ...g, songGuess: undefined, artistGuess: undefined, song: false, artist: false, points: 0 };
+              }
+              // Live typing is public only for the team on the floor (buzz winner /
+              // duel turn) — in simultaneous rounds it would let rivals copy letter
+              // by letter, so everyone else's keystrokes stay server-side.
+              const publicTeam = r.buzzWinner ?? r.duelTurn ?? null;
+              const typing: typeof r.typing = {};
+              for (const [tid, ty] of Object.entries(r.typing ?? {})) {
+                typing[tid] = tid === publicTeam ? ty : {};
+              }
+              return { ...r, songId: '', title: '', artist: '', answers, crowdGuesses, typing };
+            }),
+          }
+        : null,
       modeVote: this.state.modeVote
         ? {
             ...this.state.modeVote,
@@ -2220,6 +2257,17 @@ export class StageRoom {
 
   /** Server-stamped buzz — earliest calibrated-latency-adjusted buzz wins the
    *  answer window. Wrong answers lock the team out for a few seconds. */
+  /** Server-side only: which song the current Hit List round uses. Never
+   *  exposed in shared state — the clip routes resolve through this so the
+   *  answer can't leak before reveal. */
+  hitlistClipTarget(): { songId: string; kind: string; revealed: boolean } | null {
+    const hl = this.state.hitlist;
+    if (!hl || this.state.phase !== 'hitlist') return null;
+    const r = hl.rounds[hl.index];
+    if (!r) return null;
+    return { songId: r.songId, kind: r.kind, revealed: r.revealed };
+  }
+
   hitlistBuzz(playerId: string, latencyMs?: number): StageState {
     const hl = this.state.hitlist;
     const r = hl?.rounds[hl.index];
