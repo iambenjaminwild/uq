@@ -36,6 +36,7 @@
 .bi-box-seam::before { content: "\f1c7"; }
 .bi-box::before { content: "\f1c8"; }
 .bi-bug::before { content: "\f1dc"; }
+.bi-cast::before { content: "\f248"; }
 .bi-check-circle-fill::before { content: "\f26a"; }
 .bi-check-circle::before { content: "\f26b"; }
 .bi-check2-circle::before { content: "\f270"; }
@@ -85,6 +86,8 @@
 .bi-shield-exclamation::before { content: "\f530"; }
 .bi-shop::before { content: "\f543"; }
 .bi-soundwave::before { content: "\f57c"; }
+.bi-speaker::before { content: "\f57e"; }
+.bi-star-fill::before { content: "\f586"; }
 .bi-stars::before { content: "\f589"; }
 .bi-sun-fill::before { content: "\f5a1"; }
 .bi-tag-fill::before { content: "\f5af"; }
@@ -101,7 +104,6 @@
 .bi-magic::before { content: "\f675"; }
 .bi-send::before { content: "\f6c0"; }
 .bi-window-stack::before { content: "\f6d2"; }
-.bi-usb-plug::before { content: "\f6dc"; }
 .bi-router::before { content: "\f6ec"; }
 .bi-clipboard2-pulse::before { content: "\f730"; }
 .bi-filetype-txt::before { content: "\f766"; }

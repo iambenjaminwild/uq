@@ -211,7 +211,10 @@ button.btn {
     background: transparent;
   }
 
-button.btn-primary, button.btn-primary:active { color: #fff; }
+button.btn-primary, button.btn-primary:active {
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
+    color: #fff; box-shadow: 0 8px 22px var(--glow);
+  }
 
 .btn-primary {
     background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
