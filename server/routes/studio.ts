@@ -18,6 +18,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createStudioAuthMiddleware } from '../studioAuth.js';
+import { createIntakeManager, parseMultipartFile } from '../studioIntake.js';
 import type { RouteDeps } from '../index.js';
 
 /** Cached multi-resolution waveform overview — one ffmpeg decode per
@@ -245,6 +246,43 @@ app.post('/api/studio/projects', async (req, res) => {
   fs.writeFileSync(filePath, JSON.stringify(proj, null, 1));
   res.json({ ok: true, id });
 });
+const intakeManager = createIntakeManager({
+  dataDir: UQ_DATA_DIR,
+  getSongs: () => library.songs,
+  resolveSongPath: song => {
+    const full = library.song(song.id);
+    return full ? resolveMedia(config.songsDir, full, 'audio') : null;
+  },
+  resolveUltPath: songId => songUltPath(songId),
+  onJobUpdate: job => { io.emit('studio:intake', job); },
+});
+
+app.post('/api/studio/projects/intake', express.raw({ type: 'multipart/form-data', limit: '250mb' }), (req, res) => {
+  const ct = String(req.headers['content-type'] ?? '');
+  if (ct.toLowerCase().startsWith('multipart/form-data')) {
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const { file } = parseMultipartFile(body, ct);
+    if (!file || !file.data.length) {
+      res.status(400).json({ error: 'No audio or video file found in multipart upload' });
+      return;
+    }
+    const job = intakeManager.startUploadIntake(file);
+    res.status(202).json({ ok: true, job });
+    return;
+  }
+  const payload = (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body))
+    ? req.body as { mode?: string; songId?: string; blank?: boolean; txt?: string; name?: string }
+    : {};
+  const job = intakeManager.startJsonIntake(payload);
+  res.status(202).json({ ok: true, job });
+});
+
+app.get('/api/studio/projects/intake/:jobId', (req, res) => {
+  const job = intakeManager.getJob(String(req.params.jobId));
+  if (!job) { res.status(404).json({ error: 'intake job not found' }); return; }
+  res.json({ job });
+});
+
 app.get('/api/studio/projects/:id', (req, res) => {
   const filePath = studioProjectPath(req.params.id);
   if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
