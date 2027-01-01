@@ -180,8 +180,6 @@ const html = `<!DOCTYPE html>
     --code-bg: #f3eefb;
     color-scheme: light;
   }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
     background: var(--bg);
@@ -197,7 +195,6 @@ const html = `<!DOCTYPE html>
   a { color: var(--accent); }
   code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
          padding: 1px 6px; font-size: .88em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
   .board-wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
 
   /* nav */
@@ -207,19 +204,12 @@ const html = `<!DOCTYPE html>
     background: var(--nav-bg);
     border-bottom: 1px solid var(--line);
   }
-  .site-nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; text-decoration: none; color: var(--text); }
   .brand .brand-mark {
     font-weight: 900; font-size: 16px; letter-spacing: .04em; line-height: 1;
     padding: 7px 12px; color: #fff;
     background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
     clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
   }
-  .brand .brand-name { font-weight: 800; letter-spacing: -.01em; }
-  .nav-links { display: flex; gap: 18px; align-items: center; }
-  .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; transition: color .15s; }
-  .nav-links a:hover { color: var(--text); }
-  .nav-links a.btn-primary { color: #fff; }
   .burger {
     display: none; place-items: center; width: 36px; height: 36px;
     border: 1px solid var(--line); border-radius: 10px; background: transparent;
@@ -241,14 +231,10 @@ const html = `<!DOCTYPE html>
     clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
     transition: transform .15s, box-shadow .15s, filter .15s;
   }
-  .btn:active { transform: scale(.97); }
   .btn-primary {
     background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
     color: #fff; box-shadow: 0 8px 22px var(--glow);
   }
-  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 10px 30px var(--glow); filter: brightness(1.06); }
-  .btn-ghost { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--line); }
-  .btn-ghost:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
 
   /* side drawer — shared styles live in landing/site.css */
 
@@ -309,26 +295,17 @@ const html = `<!DOCTYPE html>
   .tag { flex-shrink: 0; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(52,211,153,.16); color: var(--good); margin-top: 1px; }
 
-  footer { border-top: 1px solid var(--line); padding: 50px 0 30px; color: var(--muted); font-size: 13.5px; }
-  .foot { display: grid; grid-template-columns: 280px 1fr; gap: 48px; }
-  .foot-brand p { margin: 14px 0 18px; }
   .foot-gh {
     display: inline-grid; place-items: center; width: 38px; height: 38px;
     border: 1px solid var(--line); border-radius: 11px; color: var(--text);
     font-size: 17px; margin: 0 0 18px; text-decoration: none;
     transition: border-color .15s, color .15s;
   }
-  .foot-gh:hover { border-color: var(--accent); color: var(--accent); }
-  .foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 26px; }
   .foot-cols h4 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin-bottom: 10px; }
   .foot-cols a, .foot-cols button.flink {
     display: block; color: var(--text); text-decoration: none; font-size: 13.5px;
     padding: 4px 0; background: none; border: 0; font: inherit; text-align: left;
   }
-  .foot-cols a:hover, .foot-cols button.flink:hover { color: var(--accent); }
-  .foot-base { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--line); margin-top: 38px; padding-top: 20px; font-size: 12.5px; }
-  .foot-base a { color: var(--muted); text-decoration: none; margin-left: 14px; }
-  .foot-base a:hover { color: var(--text); }
   .foot-base .ver i { color: var(--accent); }
 
   /* cookie consent — same shape as the other landing pages */
@@ -353,20 +330,15 @@ const html = `<!DOCTYPE html>
     border: 1px solid var(--line); border-radius: 14px;
     padding: 20px; box-shadow: var(--shadow), 0 18px 60px var(--glow-2);
   }
-  .cookie-modal h3 { margin: 0 0 14px; }
   .cookie-row {
     display: flex; align-items: center; justify-content: space-between;
     gap: 14px; padding: 10px 0; border-top: 1px solid var(--line);
   }
-  .cookie-row p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
   .cookie-state {
     font-size: 11.5px; font-weight: 700; text-transform: uppercase;
     letter-spacing: 0.05em; padding: 4px 10px; border-radius: 20px;
     background: var(--card-2); color: var(--muted); white-space: nowrap;
   }
-  .cookie-state.on { background: linear-gradient(110deg, var(--accent), var(--accent-2)); color: #fff; }
-  .cookie-modal .cookie-actions { margin-top: 16px; }
-  [hidden] { display: none !important; }
 
   @media (max-width: 820px) {
     .foot { grid-template-columns: 1fr; gap: 30px; }
@@ -417,71 +389,10 @@ ${cols}
   </div>
 </main>
 
-<footer>
-  <div class="wrap foot">
-    <div class="foot-brand">
-      <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
-      <p>Self-hosted karaoke parties — on every phone in the room.</p>
-      <a class="foot-gh" href="https://github.com/iambenjaminwild/uq" aria-label="UltraQueue on GitHub" title="GitHub"><i class="bi bi-github"></i></a>
-      <a class="btn btn-primary" href="download.html"><i class="bi bi-download"></i>Download UQ Stage</a>
-    </div>
-    <div class="foot-cols">
-      <div>
-        <h4>Product</h4>
-        <a href="./#stage">UQ Stage</a>
-        <a href="download.html">Download</a>
-        <a href="https://github.com/iambenjaminwild/uq/releases">Releases</a>
-        <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
-      </div>
-      <div>
-        <h4>Docs &amp; help</h4>
-        <a href="/docs/">Documentation</a>
-        <a href="/docs/guide/stage/">UQ Stage guide</a>
-        <a href="/docs/guide/online-join/">Online join</a>
-        <a href="support.html">Support</a>
-      </div>
-      <div>
-        <h4>Project</h4>
-        <a href="uq.html">About</a>
-        <a href="roadmap.html">Roadmap</a>
-        <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>
-        <a href="https://github.com/iambenjaminwild/uq/blob/main/CONTACT.md">Contact</a>
-        <button type="button" class="flink" id="cookiesLink">Cookies &amp; storage</button>
-      </div>
-    </div>
-  </div>
-  <div class="wrap foot-base">
-    <span><i class="bi bi-tag-fill ver-i" style="color:var(--accent)"></i> © 2026 <a href="https://github.com/iambenjaminwild" style="color:var(--text);font-weight:600">@iambenjaminwild</a> · MIT licensed</span>
-    <span>
-      <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a>
-      <a href="/docs/licensing/">Licensing</a>
-      <a href="privacy.html">Privacy</a>
-      <a href="https://github.com/iambenjaminwild/uq/blob/main/CODE_OF_CONDUCT.md">Conduct</a>
-    </span>
-  </div>
-</footer>
+${readFileSync(join(ROOT, 'landing', '_partials', 'footer.html'), 'utf8').trim()}
 
 </div>
-<div class="cookie-modal-backdrop" id="cookieModal" hidden>
-  <div class="cookie-modal" role="dialog" aria-modal="true" aria-label="Cookies and local storage">
-    <h3>Cookies &amp; storage</h3>
-    <div class="cookie-row">
-      <div>
-        <strong>No cookies, no trackers</strong>
-        <p>This site sets zero cookies and runs no analytics — nothing you do here is sent anywhere.</p>
-      </div>
-    </div>
-    <div class="cookie-row">
-      <div>
-        <strong>Local storage on this device</strong>
-        <p>Your browser remembers your dark / light theme choice (<code>uq-theme</code>). That's the only thing stored, and it never leaves your device.</p>
-      </div>
-    </div>
-    <div class="cookie-actions">
-      <button type="button" class="btn" id="cookieModalClose">Got it</button>
-    </div>
-  </div>
-</div>
+${readFileSync(join(ROOT, 'landing', '_partials', 'storage-modal.html'), 'utf8').trim()}
 </div>
 
 <script>
