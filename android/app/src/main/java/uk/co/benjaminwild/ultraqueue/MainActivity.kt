@@ -479,6 +479,16 @@ return v.call(this,u,o);};}});
         fun getApkAsset(): String = APK_ASSET
 
         @JavascriptInterface
+        fun openDiagnostics() {
+            runOnUiThread { TvResilience.collectAndShowDiagnostics(this@MainActivity, realBase) }
+        }
+
+        @JavascriptInterface
+        fun reportFps(fps: Int) {
+            TvResilience.lastFps = fps.coerceIn(0, 240)
+        }
+
+        @JavascriptInterface
         fun setKeepScreenOn(on: Boolean) {
             runOnUiThread {
                 if (on) {
@@ -506,6 +516,12 @@ return v.call(this,u,o);};}});
             )
     }
 
+    override fun onResume() {
+        super.onResume()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        webView?.keepScreenOn = true
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) applyTvFullscreen()
@@ -516,7 +532,13 @@ return v.call(this,u,o);};}});
             when (keyCode) {
                 android.view.KeyEvent.KEYCODE_MENU,
                 android.view.KeyEvent.KEYCODE_SETTINGS -> {
-                    showSetup(canCancel = true)
+                    AlertDialog.Builder(this)
+                        .setTitle("UQ Stage TV")
+                        .setItems(arrayOf("Server setup", "Diagnostics")) { _, which ->
+                            if (which == 0) showSetup(canCancel = true)
+                            else TvResilience.collectAndShowDiagnostics(this, realBase)
+                        }
+                        .show()
                     return true
                 }
                 android.view.KeyEvent.KEYCODE_INFO,
@@ -641,6 +663,22 @@ return v.call(this,u,o);};}});
                             emptyMap(), ("UQ proxy: ${e.message}").byteInputStream(),
                         )
                     }
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    super.onPageFinished(view, url)
+                    TvResilience.resetCrashCounter()
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView,
+                    detail: android.webkit.RenderProcessGoneDetail,
+                ): Boolean {
+                    val handled = TvResilience.handleRenderProcessGone(this@MainActivity, detail) {
+                        val target = serverUrl ?: realBase
+                        if (target.isNotBlank()) showWeb(target)
+                    }
+                    return if (handled) true else super.onRenderProcessGone(view, detail)
                 }
 
                 override fun onReceivedError(
