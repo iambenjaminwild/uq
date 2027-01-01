@@ -1228,6 +1228,33 @@ button.fs-lyric-line.active {
   color: rgba(255, 255, 255, 0.56);
 }
 
+/* Keep Up Next rows crisp on the dark FullScreenPlayer scrim even in light theme */
+.fs-player .mp-upnext {
+  border-top-color: rgba(255, 255, 255, 0.16);
+  color: var(--fs-text);
+}
+.fs-player .mp-upnext-head {
+  color: var(--fs-text-muted);
+}
+.fs-player .upq-swipe-wrap {
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+.fs-player .upq-row-txt,
+.fs-player .upq-title {
+  color: var(--fs-text);
+}
+.fs-player .upq-sub {
+  color: var(--fs-text-muted);
+}
+.fs-player .mp-upnext-row .icon-btn {
+  color: rgba(255, 255, 255, 0.84);
+}
+.fs-player .mp-upnext-row .icon-btn:disabled {
+  color: rgba(255, 255, 255, 0.36);
+}
+.fs-player .mp-upnext-row.muted .upq-title {
+  color: rgba(255, 255, 255, 0.92);
+}
 /* ---------- Calm mockup redesign: underline tabs, larger cover, minimal Q & 4-icon footer ---------- */
 .fs-seg {
   display: grid;
