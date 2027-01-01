@@ -389,6 +389,9 @@ return v.call(this,u,o);};}});
         fun getApkAsset(): String = APK_ASSET
 
         @JavascriptInterface
+        fun getAudioLatencyMs(): Int = TvAudioLatency.getOutputLatencyMs(this@MainActivity)
+
+        @JavascriptInterface
         fun setKeepScreenOn(on: Boolean) {
             runOnUiThread {
                 if (on) {
