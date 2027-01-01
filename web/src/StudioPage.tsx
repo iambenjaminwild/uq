@@ -23,12 +23,12 @@ import { ensureTrackMix, trackMixOf } from './stageTrackMix';
 import { playNote } from './stageSfx';
 import { idbGet, idbPut, idbDel } from './studioDb';
 import { useStudioShared, type Snapshot } from './studioShared';
-import { defaultTimeline, layerFromTracks, trackLaneHeights, trackOf, updateTrack, busFor, stripFor, updateBus, updateStrip, mixForLayer, audibleTrackType, updateClip, splitClip, deleteClip, addClip, clipVideoGapSec, clipMediaSec, videoClip, type StudioClip, type StudioTrack, type StudioTrackType } from './studioTimeline';
+import { defaultTimeline, seedMediaClips, layerFromTracks, trackLaneHeights, trackOf, updateTrack, busFor, stripFor, updateBus, updateStrip, mixForLayer, audibleTrackType, updateClip, splitClip, deleteClip, addClip, clipVideoGapSec, clipMediaSec, videoClip, type StudioClip, type StudioTrack, type StudioTrackType } from './studioTimeline';
 import { MiniMixer, StudioMixPage, type SectionLufs } from './StudioMix';
 import { StudioVideoTimeline } from './StudioVideoTimeline';
 import { StudioLoadShell, StudioStepChips, StudioErrorCard, StudioEmptyChart, StudioDraftCompare, StudioJobsTrayMount } from './StudioShell';
 import { beginClientJob } from './studioJobs';
-import { detectOnsets, pitchCurve } from './vocalAnalysis';
+import { detectOnsets, monoDownsample, pitchCurveAsync } from './vocalAnalysis';
 import {
   initLoadState, markStep, waitingOn, takeStudioPrefetch, STUDIO_STEP_ORDER, composeSaveErr,
   classifyLoadError, type StudioLoadErr, type StudioLoadSt, type StudioStepKey, type StudioStepSt,
@@ -658,6 +658,29 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }, 600);
     return () => window.clearTimeout(t);
   }, [markers, timeline, project]);
+
+  // Fold the linked song's media into the timeline — mirrors the server-side
+  // seeding projects get on fetch, so song-direct sessions (no project file)
+  // and freshly linked songs still show the music video on V1 and the audio
+  // on A3. Non-destructive: seedMediaClips never alters an existing clip, and
+  // the fold only re-runs when the song/chart identity changes, so deleting
+  // the clip within a session is not undone.
+  useEffect(() => {
+    if (!song || !chart) return;
+    setTimeline(tl => {
+      const before = JSON.stringify(tl.clips);
+      const copy = { ...tl, clips: tl.clips.map(c => ({ ...c })) };
+      seedMediaClips(copy, {
+        video: song.video || undefined,
+        videoGapSec: chart.videoGapS || 0,
+        audio: song.audio || undefined,
+        startSec: song.startMs != null ? song.startMs / 1000 : undefined,
+        endSec: song.endMs != null ? song.endMs / 1000 : undefined,
+        durSec: song.lengthMs ? song.lengthMs / 1000 : undefined,
+      });
+      return JSON.stringify(copy.clips) === before ? tl : copy;
+    });
+  }, [song?.id, song?.video, song?.audio, song?.startMs, song?.endMs, song?.lengthMs, chart?.videoGapS, setTimeline]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // refresh the "Saved …s ago" label
   useEffect(() => {
@@ -2002,6 +2025,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   // (declared here so the draw pass can read it).
   const [curvePts, setCurvePts] = useState<{ t: number; midi: number | null }[] | null>(null);
   const curveReqRef = useRef(0);
+  const monoCacheRef = useRef(new WeakMap<AudioBuffer, { mono: Float32Array; sr: number }>());
+  const curveCacheRef = useRef(new Map<string, { t: number; midi: number | null }[]>());
 
   // Ghost overlay — the linked song's published chart behind the draft,
   // so a rework shows exactly what it would change.
@@ -2864,24 +2889,40 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [selRefs, phrases, bpm, gapMs, vocalBuf, fitPitchRefs, setNotice]);
 
   // Pitch-curve underlay — YIN contour of the vocal (stem when separated),
-  // computed over the visible window only, debounced while scrolling.
+  // computed over the visible window only. Runs on a mono mix decimated to
+  // ~11 kHz (~16x cheaper) in small chunks that yield to the event loop, so
+  // switching back to the pitch page never freezes on a full-rate synchronous
+  // analysis pass; finished windows are cached so revisiting a view (page
+  // switches restore the panel sizes, re-firing this effect) is instant.
   useEffect(() => {
-    if (!cfg.curve) return;
+    if (!cfg.curve || cfg.view !== 'roll' || activePage !== 'pitch') return;
     const req = ++curveReqRef.current;
     const t = setTimeout(() => {
       void (async () => {
         const ab = await vocalBuf().catch(() => null);
         if (!ab || curveReqRef.current !== req) return;
+        let mono = monoCacheRef.current.get(ab);
+        if (!mono) {
+          mono = monoDownsample(ab.getChannelData(0),
+            ab.numberOfChannels > 1 ? ab.getChannelData(1) : ab.getChannelData(0),
+            ab.sampleRate);
+          monoCacheRef.current.set(ab, mono);
+        }
         const a = Math.max(0, scrollS - 0.5);
         const b = Math.min(ab.duration, scrollS + sizeRef.current.w / pxSec + 0.5);
-        const pts = pitchCurve(ab.getChannelData(0),
-          ab.numberOfChannels > 1 ? ab.getChannelData(1) : ab.getChannelData(0),
-          ab.sampleRate, a, b);
-        if (curveReqRef.current === req) setCurvePts(pts);
+        const key = `${Math.round(a * 2)}:${Math.round(b * 2)}`;
+        const cache = curveCacheRef.current;
+        const hit = cache.get(key);
+        if (hit) { setCurvePts(hit); return; }
+        const pts = await pitchCurveAsync(mono.mono, mono.sr, a, b, () => curveReqRef.current !== req);
+        if (!pts || curveReqRef.current !== req) return;
+        cache.set(key, pts);
+        if (cache.size > 24) cache.delete(cache.keys().next().value!);
+        setCurvePts(pts);
       })();
-    }, 250);
+    }, 120);
     return () => clearTimeout(t);
-  }, [cfg.curve, scrollS, pxSec, vocalBuf]);
+  }, [cfg.curve, cfg.view, activePage, scrollS, pxSec, vocalBuf]);
   const stepRest = useCallback(() => {
     const dur = insLen();
     const start = snap ? snapBeat(secToBeat(playT, bpm, gapMs), snap) : secToBeat(playT, bpm, gapMs);

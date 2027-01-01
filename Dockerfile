@@ -7,6 +7,8 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json vite.config.ts ./
 COPY server ./server
+# server imports shared chart/timeline modules from web/src at runtime (tsx resolves .js→.ts)
+COPY web/src ./web/src
 COPY web ./web
 RUN npm run build
 
@@ -20,6 +22,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/web/dist ./web/dist
 COPY server ./server
+# server imports shared chart/timeline modules from web/src at runtime (tsx resolves .js→.ts)
+COPY web/src ./web/src
 COPY config.example.json ./
 
 # songsDir is required: set USDX_SONGS_DIR (and optionally USDX_PLAYLISTS_DIR, PORT, HOST)
