@@ -35,9 +35,22 @@ export function StudioNewProject({
   const [songQuery, setSongQuery] = useState('');
   const [showSongPicker, setShowSongPicker] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [labsAiOn, setLabsAiOn] = useState(false);
+  const [aiTidyOn, setAiTidyOn] = useState(false);
+  const [autoFilling, setAutoFilling] = useState(false);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const chartInputRef = useRef<HTMLInputElement>(null);
   const startedInitialRef = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    api.settings().then(s => {
+      if (!alive) return;
+      const labs = s.labs;
+      setLabsAiOn(Boolean(labs?.enabled && (labs.cleanup || labs.suggester)));
+    }).catch(() => { /* leave AI disabled */ });
+    return () => { alive = false; };
+  }, []);
 
   const pollJob = (jobId: string) => {
     let alive = true;
@@ -113,6 +126,46 @@ export function StudioNewProject({
       dispatch({ type: 'JOB_STARTED', job });
     } catch (e) {
       dispatch({ type: 'SET_ERROR', error: (e as Error).message });
+    }
+  };
+
+  const runAutoFill = async () => {
+    const title = (state.values.title || state.suggestions.title?.value || '').toString().trim();
+    const artist = (state.values.artist || state.suggestions.artist?.value || '').toString().trim();
+    if (!title) {
+      dispatch({ type: 'SET_ERROR', error: 'Add or accept a Title before looking up lyrics.' });
+      return;
+    }
+    setAutoFilling(true);
+    dispatch({ type: 'SET_ERROR', error: null });
+    try {
+      const lyrics = await api.studioIntakeLyrics({
+        artist,
+        title,
+        durationS: state.job?.result?.durationS ?? null,
+      });
+      const suggestions: Partial<Record<'title' | 'artist' | 'genre' | 'language', { value: string; source: 'ai' | 'lrclib' }>> = {};
+      let leavesMachine = lyrics.leavesMachine;
+      if (aiTidyOn && labsAiOn) {
+        try {
+          const ai = await api.studioIntakeAiTidy({
+            title,
+            artist,
+            genre: (state.values.genre || state.suggestions.genre?.value || '').toString() || undefined,
+            lyricsSample: lyrics.preview || undefined,
+          });
+          if (ai.title) suggestions.title = { value: ai.title, source: 'ai' };
+          if (ai.artist) suggestions.artist = { value: ai.artist, source: 'ai' };
+          if (ai.language) suggestions.language = { value: ai.language, source: 'ai' };
+          if (ai.genre) suggestions.genre = { value: ai.genre, source: 'ai' };
+          leavesMachine = `${lyrics.leavesMachine} ${ai.leavesMachine}`;
+        } catch { /* keep LRCLIB result even if AI fails */ }
+      }
+      dispatch({ type: 'AUTOFILL_APPLY', lyrics, suggestions, leavesMachine });
+    } catch (e) {
+      dispatch({ type: 'SET_ERROR', error: (e as Error).message });
+    } finally {
+      setAutoFilling(false);
     }
   };
 
@@ -339,6 +392,58 @@ export function StudioNewProject({
                     </div>
                   );
                 })}
+              </div>
+
+              <div className="snw-banner" style={{ gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <strong><i className="bi bi-file-text" /> Lyrics &amp; metadata auto-fill</strong>
+                  <span style={{ flex: 1 }} />
+                  {state.autoFillSnapshot && (
+                    <button type="button" className="btn small" onClick={() => dispatch({ type: 'AUTOFILL_UNDO' })}>
+                      Undo auto-fill
+                    </button>
+                  )}
+                  <button type="button" className="btn small primary" disabled={autoFilling} onClick={() => void runAutoFill()}>
+                    {autoFilling ? 'Looking up…' : 'Look up LRCLIB'}
+                  </button>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: '0.8rem' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: labsAiOn ? 1 : 0.55 }}>
+                    <input
+                      type="checkbox"
+                      checked={labsAiOn && aiTidyOn}
+                      disabled={!labsAiOn}
+                      onChange={e => setAiTidyOn(e.target.checked)}
+                    />
+                    AI tidy &amp; language/genre guess
+                  </label>
+                  {!labsAiOn && (
+                    <a href="#settings" onClick={onClose} style={{ color: 'var(--accent, #a78bfa)', fontSize: '0.78rem' }}>
+                      Enable in Labs
+                    </a>
+                  )}
+                </div>
+                <div style={{ fontSize: '0.76rem', opacity: 0.78 }}>
+                  Leaves your machine: LRCLIB receives only title &amp; artist text (never audio).
+                  {labsAiOn ? ' AI tidy sends text metadata only when toggled on.' : ''}
+                </div>
+                {state.lyrics && (
+                  <div style={{ marginTop: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                      <span className={`snw-chip ${state.lyrics.state === 'none' ? '' : 'lrclib'}`}>
+                        {state.lyrics.state === 'synced' ? 'Synced lyrics' : state.lyrics.state === 'plain' ? 'Plain lyrics' : 'No match'}
+                      </span>
+                      {state.lyrics.lineCount > 0 && (
+                        <span className="muted small">{state.lyrics.lineCount} lines</span>
+                      )}
+                    </div>
+                    {state.lyrics.preview && (
+                      <pre style={{ margin: 0, maxHeight: 110, overflow: 'auto', fontSize: '0.74rem', padding: 8, borderRadius: 6, background: 'rgba(0,0,0,0.28)', whiteSpace: 'pre-wrap' }}>
+                        {state.lyrics.preview}
+                      </pre>
+                    )}
+                  </div>
+                )}
               </div>
 
               {folders.length > 0 && (

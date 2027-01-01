@@ -117,4 +117,33 @@ describe('studioIntakeLogic', () => {
     expect(sourceChipLabel('ai')).toBe('AI');
     expect(sourceChipLabel('analysis')).toBe('audio');
   });
+
+  it('snapshots before AUTOFILL_APPLY and restores on AUTOFILL_UNDO without overwriting accepted values', () => {
+    let s = initialWizardState();
+    s = wizardReducer(s, { type: 'EDIT_FIELD', field: 'title', value: 'Original Title' });
+    s = wizardReducer(s, {
+      type: 'AUTOFILL_APPLY',
+      suggestions: {
+        title: { value: 'AI Tidy Title', source: 'ai' },
+        language: { value: 'English', source: 'ai' },
+      },
+      lyrics: {
+        state: 'synced',
+        source: 'lrclib',
+        preview: '[00:01.00] Line 1',
+        lineCount: 1,
+        leavesMachine: 'Only title & artist sent.',
+      },
+    });
+    expect(s.values.title).toBe('Original Title');
+    expect(s.suggestions.language?.value).toBe('English');
+    expect(s.lyrics?.state).toBe('synced');
+    expect(s.autoFillSnapshot).not.toBeNull();
+
+    s = wizardReducer(s, { type: 'AUTOFILL_UNDO' });
+    expect(s.values.title).toBe('Original Title');
+    expect(s.suggestions.language).toBeUndefined();
+    expect(s.lyrics).toBeNull();
+    expect(s.autoFillSnapshot).toBeNull();
+  });
 });
