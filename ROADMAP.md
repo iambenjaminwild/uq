@@ -262,5 +262,5 @@ editor users, not a bespoke toy.
   - internal: yes
 - [x] **Docs & landing refresh.** Fixed truncated cookie/storage modal partial, balanced-div replacer, clean URLs, `icons.css` sync, and refreshed `features`, `android-tv`, `tv-cast`, `settings`, and `studio` guides. **Shipped v0.30.0–v0.32.0 (#501, #512)**
   - public: Updated docs, clean page links, and fixed the storage settings dialog across the website.
-- [ ] **UQ Studio "New project" setup flow.** Background intake API (`ffprobe`/`ffmpeg`, BPM/key, duplicate detection, atomic cache, RBAC), Start/Analyse/Review wizard with always-visible Skip and drag-to-dashboard entry, LRCLIB lyrics auto-fill with Labs-gated AI tidy and Undo, 6 workflow presets with Next-steps checklist, and local-only transcription spec (in review: PRs #515–#519).
+- [x] **UQ Studio "New project" setup flow.** Background intake API (`ffprobe`/`ffmpeg`, BPM/key, duplicate detection, atomic cache, RBAC), Start/Analyse/Review wizard with always-visible Skip and drag-to-dashboard entry, LRCLIB lyrics auto-fill with Labs-gated AI tidy and Undo, 6 workflow presets with Next-steps checklist, and local-only transcription spec. **Merged on main (#515–#519)**
   - public: A guided new-project flow for Studio with drag-and-drop import, automatic tempo/key detection, optional LRCLIB lyrics lookup, and workflow presets.
