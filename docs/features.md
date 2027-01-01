@@ -74,7 +74,14 @@ and the **patched build** from `tools/usdx-patch`.
 | UQ Stage — Crowd Games | — | — | Audience calls the winner / over-under, votes Tony's next surprise; comeback & photo-finish callouts |
 | UQ Stage — One player identity with the UQ roster | — | — | Stage joins link/create UQ players; colour & photo sync; Stage career on UQ profiles |
 | Collections — Smart shelves, wizard, bulk management & AI covers | — | — | Create wizard, sort modes, bulk hide/pin/merge/export/batch AI covers, template picker, restore previous cover, contrast quality scoring, bespoke genre artwork (Britpop, Soundtracks, Rock, Dance, Duets, decades), animated generation state |
-| Android TV / Google TV Leanback app | — | — | Fullscreen immersive mode, `LEANBACK_LAUNCHER` + TV banner, `KEYCODE_MENU` setup trigger, auto-opens `/#stage` on TV devices |
+| Android TV / Google TV Leanback app (`uqstage-tv.apk`) | — | — | Fullscreen immersive mode, `LEANBACK_LAUNCHER` + TV banner, mDNS `_uq._tcp` discovery, QR pairing, 1080p logical 4K scaling, auto `?lite=1`, audio latency calibration, Leanback home rows, DreamService attract mode & gamepad/USB mic input. See [Android TV](guide/android-tv.md) |
+| Amazon Fire TV app (`uqstage-firetv.apk`) | — | — | Google-free Fire OS 7/8 build with dedicated self-updater and Downloader/ADB sideloading. See [Android TV & Fire TV](guide/android-tv.md) |
+| TV Cast Lite Mode | — | — | `html.cast-lite` disables heavy blurs/glows for smoother Chromecast/AirPlay tab mirroring + `±1000 ms` latency calibration. See [TV Cast](guide/tv-cast.md) |
+| Full-Screen Now Playing Player | — | — | High-res artwork, cover-tinted backdrop, synced karaoke lyrics tab, Vocals On/Guide/Off, practice sheet, Up Next queue, swipe gestures & native iOS PWA background audio (`MediaSession`) |
+| UQ Studio — Video Timeline, Mobile shell & access control | — | — | Shared timeline toolbar (Split/Delete/Zoom/Fit + shortcuts), condensed 3-tab mobile review shell, and optional `UQ_STUDIO_TOKEN` / `UQ_STUDIO_READONLY_TOKEN` auth + CSRF guard |
+| Offline Mode & Smart Downloads | — | — | Per-device app/library/cover caching, playlist/collection pinning, auto-sync on reconnect, storage quota bar & smart auto-eviction |
+| Mobile updater progress animations | ✅ | ✅ | 4-stage progress tracker (`Check` → `Download` → `Install` → `Restart`), GPU-composited progress sheen, expandable log drawer, Restart overlay countdown & chunk-load auto-reload |
+| Optional Rust/WASM engine (`crates/uq-core`) | — | — | Flag-gated behind `?core=wasm` / `UQ_RUST_COLLECTIONS=1` with automatic TS fallback (`uq-core-wasm.tar.gz` attached on releases; TS remains default) |
 | UQ Stage — Online join (hosted relay) | — | — | Off by default; outbound-only WSS to `play.benjaminwild.co.uk` — guests on any network join with a 4-char code on an HTTPS page. See [Online join](guide/online-join.md) |
 | UQ Stage — Per-song engine (Stage or USDX) & shared TV | — | ✅ | Up Next *Plays on* picker + Queue Engine setting; Stage TV shows the Jumbotron while USDX sings |
 | Synced player favourites | ✅ | — | Starred songs synced across devices |

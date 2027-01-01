@@ -72,10 +72,10 @@
 </aside>
 <main id="content"><header class="hero guide"><span class="eyebrow">The room setup</span><h1>One screen.<br><span class="grad">Everyone&rsquo;s phone.</span></h1><p class="lead">UQ Stage runs in a browser. Put it on the screen people can see, then have singers join from phones on the same local network.</p></header>
 <section><div class="guide"><div class="guide-grid">
-  <article class="guide-card"><h2><i class="bi bi-tv"></i>TV or projector</h2><ul><li><strong>Most reliable:</strong> run Stage in Chrome on a laptop and connect it to the TV with HDMI.</li><li>A TV browser can work if it supports a current Chromium-based browser; test the display before guests arrive.</li><li>Chrome&rsquo;s <strong>Cast tab</strong> or Apple <strong>AirPlay screen mirroring</strong> mirrors a browser/device. Native UQ Cast receiver support is not available yet.</li></ul></article>
-  <article class="guide-card"><h2><i class="bi bi-phone"></i>Phones as mics</h2><ul><li>Keep phones and the Stage host on the same Wi-Fi network.</li><li>Open the room join link or scan the QR code on the TV, then allow microphone access when asked.</li><li>For mic access, use HTTPS or localhost; browsers block the microphone on many plain-HTTP LAN addresses.</li></ul></article>
+  <article class="guide-card"><h2><i class="bi bi-tv"></i>TV or projector</h2><ul><li><strong>Most reliable:</strong> run Stage in Chrome on a laptop and connect it to the TV with HDMI.</li><li>A TV browser can work if it runs a current Chromium build; test the display before guests arrive.</li><li>When mirroring via Chrome <strong>Cast tab</strong> or Apple <strong>AirPlay</strong>, turn on <strong>Cast Lite Mode</strong> — see the <a href="/docs/guide/tv-cast/">TV Cast guide</a>.</li></ul></article>
+  <article class="guide-card"><h2><i class="bi bi-phone"></i>Phones as mics</h2><ul><li>Keep phones and the Stage host on the same Wi-Fi network, or enable the optional <a href="/docs/guide/online-join/">Online join relay</a>.</li><li>Open the room join link or scan the QR code on the TV, then allow microphone access when asked.</li><li>For mic access on LAN, use HTTPS, the Android companion app, localhost, or the hosted relay; plain HTTP blocks mics in mobile browsers.</li></ul></article>
   <article class="guide-card"><h2><i class="bi bi-router"></i>Router and Wi-Fi</h2><ul><li>Use a private home/party network rather than a guest network that isolates devices.</li><li>Allow local device communication; disable client/AP isolation on the party network.</li><li>Prefer 5 GHz near the router; connect the host by Ethernet when practical.</li><li>Keep the host and TV near the access point and avoid a congested channel.</li></ul></article>
-  <article class="guide-card"><h2><i class="bi bi-usb-plug"></i>Android TV, Google TV, Chromecast &amp; Fire TV</h2><p><strong>Android TV / Google TV:</strong> sideload the dedicated UQ Stage-only <code>uqstage-tv.apk</code> from the <a href="download">Download page</a> (separate from the phone app <code>ultraqueue.apk</code>) — it adds a Leanback TV banner, launches UQ Stage fullscreen, protects against stray Back taps, and opens server setup with the remote&rsquo;s Menu button. Chromecast can mirror a Chrome tab; HDMI from a laptop remains the simplest fallback for non-Android TVs.</p></article>
+  <article class="guide-card"><h2><i class="bi bi-usb-plug"></i>Android TV, Google TV &amp; Fire TV</h2><ul><li><strong>Dedicated TV APKs:</strong> sideload <code>uqstage-tv.apk</code> (Android TV / Google TV) or the Google-free <code>uqstage-firetv.apk</code> (Fire OS) from the <a href="download">Download page</a> — separate from the phone app <code>ultraqueue.apk</code>.</li><li>Includes mDNS Wi-Fi discovery, 1080p logical scaling on 4K TVs, auto <code>?lite=1</code> on low-RAM hardware, audio latency calibration, Leanback home rows, idle attract mode, and gamepad/USB mic support.</li><li>See the <a href="/docs/guide/android-tv/">Android TV &amp; Fire TV guide</a> for ADB and Downloader setup.</li></ul></article>
   <article class="guide-card guide-wide"><h2><i class="bi bi-check2-circle"></i>Before guests arrive</h2><ul><li>Open Stage on the display and create a room.</li><li>Join from two phones and check that both appear on the TV.</li><li>Test one mic and one song at normal room volume.</li><li>Turn off VPNs or firewall rules that prevent devices on your LAN reaching the host.</li></ul></article>
 </div><aside class="guide-note"><strong>Good to know:</strong> UQ is LAN-first and does not require a cloud account for a local party. See the <a href="/docs/guide/stage/">Stage setup guide</a> for current mic and network requirements.</aside></div></section></main>
 <footer>
@@ -134,5 +134,16 @@
         <p>This site sets zero cookies and runs no analytics — nothing you do here is sent anywhere.</p>
       </div>
     </div>
+    <div class="cookie-row">
+      <div>
+        <strong>Local storage on this device</strong>
+        <p>Your browser remembers your dark / light theme choice (<code>uq-theme</code>) and your cursor preference (<code>uq-plain-cursor</code>). That&rsquo;s all that is stored, and it never leaves your device.</p>
+      </div>
+    </div>
+    <div class="cookie-actions">
+      <button type="button" class="btn" id="cookieModalClose">Got it</button>
+    </div>
+  </div>
+</div>
 <script>(()=>{const m=document.getElementById('cookieModal');document.getElementById('cookiesLink')?.addEventListener('click',()=>m.hidden=false);document.getElementById('cookieModalClose')?.addEventListener('click',()=>m.hidden=true);m?.addEventListener('click',e=>{if(e.target===m)m.hidden=true;});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&m)m.hidden=true;});})();</script>
 </body></html>

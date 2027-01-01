@@ -25,11 +25,13 @@ Android TV / Google TV has its **own separate APK** — **`uqstage-tv.apk`**
     cancel and return to your saved server without exiting.
   - Pressing **`Back`** when at the top level requires a **double-press within
     2.5 seconds** to exit, preventing stray remote taps from ending a party.
+- **Discovery, resilience & diagnostics:** advertises `_uq._tcp` via mDNS (`NsdManager`) to auto-list local hosts, remembers the last server, supports QR pairing, recovers from WebView render-process crashes, keeps the screen awake (`FLAG_KEEP_SCREEN_ON`), auto-reconnects sockets with a banner, and exposes an on-TV diagnostics screen reachable via **`Menu`** (posts to `/api/diag`).
+- **Audio latency, home rows, attract mode & input:** reads output latency from Android audio APIs (with manual override in Settings), publishes Leanback home channel rows, includes a `DreamService` idle attract mode with join code & QR, and bridges gamepad/USB controller buzzers and TV-attached USB/Bluetooth mics.
 - **Self-updating per flavour:** checks GitHub releases specifically for
-  `uqstage-tv.apk` (separate from `ultraqueue.apk`) with Android 13+/14+
+  `uqstage-tv.apk` (separate from `ultraqueue.apk` and `uqstage-firetv.apk`) with Android 13+/14+
   broadcast receiver support.
 - **WebView bridge:** `window.UQAndroid.isTv()` returns `true` and
-  `window.UQAndroid.getApkAsset()` returns `"uqstage-tv.apk"` on the TV build.
+  `window.UQAndroid.getApkAsset()` returns `"uqstage-tv.apk"` on the TV build (`"uqstage-firetv.apk"` on Fire TV).
 
 ## Installing (`uqstage-tv.apk`)
 

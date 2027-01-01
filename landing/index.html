@@ -636,7 +636,7 @@
       Open UltraQueue on your TV and every phone in the room becomes a wireless mic, song browser and queue remote.
     </p>
     <div class="cta">
-      <a class="btn btn-primary" id="heroDl" href="download.html"><i class="bi bi-download"></i><span id="heroDlLabel">Download UQ Stage</span></a>
+      <a class="btn btn-primary" id="heroDl" href="download"><i class="bi bi-download"></i><span id="heroDlLabel">Download UQ Stage</span></a>
       <a class="btn btn-ghost" href="https://play.benjaminwild.co.uk/" rel="noopener"><i class="bi bi-box-arrow-in-right"></i>Join a room</a>
     </div>
     <p class="hero-hint">All you need is a browser on your TV and phones on the same Wi-Fi.</p>
@@ -721,7 +721,7 @@
           <span class="eyebrow">Build your library</span>
           <h3>Store, collections &amp; YouTube import</h3>
           <p>Organise smart shelves and custom collections, fetch USDB charts across 20 countries, or turn any YouTube link into a playable song.</p>
-          <a href="songs.html">Explore song sources &rarr;</a>
+          <a href="songs">Explore song sources &rarr;</a>
         </div>
         <figure>
           <img src="media/collections.webp" alt="Collections library shelves in UltraQueue" width="960" height="600" loading="lazy">
@@ -733,7 +733,7 @@
           <span class="eyebrow">Make perfect charts</span>
           <h3>UQ Studio chart editor</h3>
           <p>Fine-tune lyrics, timing, pitch lanes, stem mixes and video clips in a dedicated multi-page editor with one-click rendering.</p>
-          <a href="studio.html">See UQ Studio &rarr;</a>
+          <a href="studio">See UQ Studio &rarr;</a>
         </div>
         <figure>
           <img src="media/studio-mix.webp" alt="UQ Studio Mix page with stem tracks" width="960" height="600" loading="lazy">
@@ -741,7 +741,7 @@
       </div>
     </div>
 
-    <p class="feat-more"><a href="features.html">See all features &rarr;</a></p>
+    <p class="feat-more"><a href="features">See all features &rarr;</a></p>
 
     <div class="usdx-strip">
       <div class="usdx-strip-brand">
@@ -753,7 +753,7 @@
           <p>UQ reads your existing <code>songs/</code> folder and writes playlists USDX watches — no import, no lock-in.</p>
         </div>
       </div>
-      <a class="btn btn-ghost" href="uq.html">How the USDX bridge works &rarr;</a>
+      <a class="btn btn-ghost" href="uq">How the USDX bridge works &rarr;</a>
     </div>
   </div>
 </section>
@@ -770,26 +770,26 @@
         <h3><i class="bi bi-tv"></i> UQ Stage desktop</h3>
         <p>Server, Stage TV and library in one window for Windows and Apple Silicon macOS.</p>
         <div class="dl-btns">
-          <a class="btn btn-primary" href="download.html"><i class="bi bi-download"></i>Download UQ Stage</a>
+          <a class="btn btn-primary" href="download"><i class="bi bi-download"></i>Download UQ Stage</a>
         </div>
       </div>
       <div class="dl-card">
         <h3><i class="bi bi-server"></i> Self-host the server</h3>
         <p>Run in Docker or on bare metal alongside your existing songs folder.</p>
         <div class="dl-btns">
-          <a class="btn btn-ghost" href="download.html"><i class="bi bi-file-earmark-code"></i>Docker &amp; install guide</a>
+          <a class="btn btn-ghost" href="download"><i class="bi bi-file-earmark-code"></i>Docker &amp; install guide</a>
         </div>
       </div>
       <div class="dl-card">
         <h3><i class="bi bi-music-note-beamed"></i> UltraStar Deluxe</h3>
         <p>Optional patched builds add the live UQ bridge; stock USDX works out of the box.</p>
         <div class="dl-btns">
-          <a class="btn btn-ghost" href="download.html"><i class="bi bi-stars"></i>Patched &amp; stock builds</a>
+          <a class="btn btn-ghost" href="download"><i class="bi bi-stars"></i>Patched &amp; stock builds</a>
         </div>
       </div>
     </div>
     <div class="dl-note">
-      <i class="bi bi-android2"></i> Guests never install anything — the optional Android companion app, checksums and release notes are on the <a href="download.html">download page</a>.
+      <i class="bi bi-android2"></i> Guests never install anything — dedicated <strong>Android TV</strong> (<code>uqstage-tv.apk</code>) &amp; <strong>Fire TV</strong> (<code>uqstage-firetv.apk</code>) apps, the Android phone companion, checksums and release notes are on the <a href="download">download page</a>.
     </div>
   </div>
 </section>
@@ -820,7 +820,7 @@
           UltraStar-format songs — a folder of <code>.txt</code> charts with their audio.
           Point UQ at your existing UltraStar Deluxe / USDX <code>songs/</code> folder and it
           reads it directly, or grab new songs from the built-in USDB browser — details on
-          <a href="songs.html">song sources</a>.
+          <a href="songs">song sources</a>.
         </p></div></div>
       </div>
       <div class="faq-item">
@@ -857,7 +857,7 @@
         </p></div></div>
       </div>
     </div>
-    <p class="faq-more">Something more specific? <a href="support.html">Visit the support page &rarr;</a></p>
+    <p class="faq-more">Something more specific? <a href="support">Visit the support page &rarr;</a></p>
   </div>
 </section>
 
@@ -914,7 +914,7 @@
 </footer>
 
 <!-- cookie consent — ported from the uq-play controller (banner + settings) -->
-</div>
+
 <div class="cookie-modal-backdrop" id="cookieModal" hidden>
   <div class="cookie-modal" role="dialog" aria-modal="true" aria-label="Cookies and local storage">
     <h3>Cookies &amp; storage</h3>
@@ -927,14 +927,13 @@
     <div class="cookie-row">
       <div>
         <strong>Local storage on this device</strong>
-        <p>Your browser remembers your dark / light theme choice (<code>uq-theme</code>) and your cursor preference (<code>uq-plain-cursor</code>). That's all that is stored, and it never leaves your device.</p>
+        <p>Your browser remembers your dark / light theme choice (<code>uq-theme</code>) and your cursor preference (<code>uq-plain-cursor</code>). That&rsquo;s all that is stored, and it never leaves your device.</p>
       </div>
     </div>
     <div class="cookie-actions">
       <button type="button" class="btn" id="cookieModalClose">Got it</button>
     </div>
   </div>
-</div>
 </div>
 
 <script>

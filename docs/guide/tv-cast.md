@@ -4,7 +4,7 @@ UltraQueue gives you three ways to get **UQ Stage** onto a TV without extra hard
 
 | Option | Best for | Typical added latency |
 |---|---|---:|
-| **Android TV app (`uqstage-tv.apk`)** | Best sync, full 60 fps pitch ribbons, remote navigation | ~0 ms (native) |
+| **Android TV / Fire TV app (`uqstage-tv.apk`, `uqstage-firetv.apk`)** | Best sync, full 60 fps pitch ribbons, remote navigation | ~0 ms (native) |
 | **HDMI cable from laptop/mini-PC** | Lowest latency and highest reliability for big parties | ~0–20 ms |
 | **Chromecast / AirPlay tab mirroring** | Quick setup when you don't have a cable or Android TV box | ~150–450 ms |
 

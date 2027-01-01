@@ -251,6 +251,11 @@ whole editor including the canvas), **default editor view**, and
   kind, one-tap *tag as audio / cover / video / background*, delete
   stray files, and upload new assets (images, clips).
 
+## Video Timeline & Mobile Studio
+
+- **Video Timeline:** the **Video** page pairs the shared waveform and pitch roll with trim, slip, snap and split clip lanes plus a compact Split / Delete / Zoom / Fit toolbar (`S`, `Delete`, `←`/`→`, `Esc`).
+- **Condensed Mobile Studio:** on narrow screens (`≤ 768 px`), Studio switches to a touch-friendly 3-tab review shell (**Review** / **Lyrics** / **More**) with sticky bottom transport controls and a toggle to open the full desktop editor anytime.
+
 ## Access control (optional, for deployments beyond localhost)
 
 Studio routes (`/api/studio/*`) are open by default on localhost. If you expose Studio beyond your local machine, configure either or both environment variables:

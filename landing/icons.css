@@ -43,6 +43,7 @@
 .bi-chevron-down::before { content: "\f282"; }
 .bi-clipboard::before { content: "\f290"; }
 .bi-clock-history::before { content: "\f292"; }
+.bi-cloud-slash::before { content: "\f2b8"; }
 .bi-controller::before { content: "\f2d4"; }
 .bi-diagram-3::before { content: "\f2ee"; }
 .bi-display::before { content: "\f302"; }
@@ -98,6 +99,7 @@
 .bi-apple::before { content: "\f65b"; }
 .bi-windows::before { content: "\f65e"; }
 .bi-magic::before { content: "\f675"; }
+.bi-window-stack::before { content: "\f6d2"; }
 .bi-usb-plug::before { content: "\f6dc"; }
 .bi-router::before { content: "\f6ec"; }
 .bi-clipboard2-pulse::before { content: "\f730"; }
