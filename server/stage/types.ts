@@ -121,6 +121,8 @@ export interface StageModeOptions {
     /** quick-setup draw source: '' = the shelf on the carousel, 'all' = whole
      *  library, 'decade:1980s' / 'genre:rock' = metadata cuts */
     source: string;
+    /** type = free-text pad; choice = four title buttons (easier — no artist bonus) */
+    answerMode: 'type' | 'choice';
   };
   battle: { voteSecs: number; optionsPerVote: number; bracketSize: number };
   singing: { difficulty: 'easy' | 'medium' | 'hard'; autoRotate: boolean; noFail: boolean };
@@ -391,6 +393,16 @@ export interface StageHitListRound {
   crowdGuesses?: Record<string, StageHitListAnswer>;
   /** teamId → best-member sing-back accuracy 0–100, reported by the TV scorer */
   singScores?: Record<string, number>;
+  /** multiple-choice: four titles (correct one included) — safe to share */
+  choices?: string[];
+  /** multiple-choice: index of the correct title — SERVER-ONLY, never in snapshots */
+  correctIdx?: number;
+  /** teamId → bought the public clue this round (costs them a scoring cut) */
+  hints?: Record<string, true>;
+  /** the public clue text once any team has bought it (year · genre · initials) */
+  clue?: string;
+  /** clue content before purchase — SERVER-ONLY, stripped from every snapshot */
+  clueSecret?: string;
 }
 
 export interface StageHitListState {

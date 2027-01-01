@@ -169,7 +169,7 @@ export interface StageModeOptions {
   medley: { songs: number; sliceSec: number; filter: string };
   finishLyric: { everyNth: number; vocals: 'mute' | 'faint'; songs: number };
   blindBars: { difficulty: 'mild' | 'standard' | 'hardcore' };
-  hitlist: { teamMode: 'solo' | 'pairs' | 'teams'; chartSongs: number; source: string };
+  hitlist: { teamMode: 'solo' | 'pairs' | 'teams'; chartSongs: number; source: string; answerMode: 'type' | 'choice' };
   battle: { voteSecs: number; optionsPerVote: number; bracketSize: number };
   singing: { difficulty: StageDifficulty; autoRotate: boolean; noFail: boolean };
 }
@@ -426,6 +426,9 @@ export interface StageHitListRound {
   crowdGuesses?: Record<string, StageHitListAnswer>;
   /** teamId → best-member sing-back accuracy 0–100, reported by the TV scorer */
   singScores?: Record<string, number>;
+  choices?: string[];
+  hints?: Record<string, true>;
+  clue?: string;
 }
 
 export interface StageHitListState {

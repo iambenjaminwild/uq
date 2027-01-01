@@ -2011,6 +2011,15 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               </div>
             )}
 
+            {r.clue && (
+              <div className="stage-hl-clue">💡 {r.clue}</div>
+            )}
+            {!r.revealed && myTeam && !myAns && !r.hints?.[myTeam.id] && (
+              <button type="button" className="btn small stage-hl-hintbtn"
+                onClick={() => { if (window.confirm('Buy the clue? Everyone sees it — but YOUR team scores 25% less this round.')) void api.stageHitlistHint(me.id); }}>
+                💡 Buy the clue — everyone sees it, you score 25% less
+              </button>
+            )}
             {r.revealed ? (
               <div className="settings-card" style={{ textAlign: 'center' }}>
                 <div className="stage-eyebrow">IT WAS…</div>
@@ -2071,6 +2080,8 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                 </div>
                 {crowdAns ? (
                   <p style={{ textAlign: 'center' }}>“{crowdAns.songGuess ?? '—'}” / “{crowdAns.artistGuess ?? '—'}”</p>
+                ) : r.choices ? (
+                  <HitListChoices choices={r.choices} onPick={i => { void api.stageHitlistChoose(me.id, i); }} />
                 ) : (
                   <HitListPad songs={colSongs} deadline={r.endsAt} onSubmit={submitAnswer} />
                 )}
@@ -2078,7 +2089,11 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
             ) : iHoldBuzz ? (
               <div className="settings-card">
                 <div className="stage-eyebrow" style={{ textAlign: 'center' }}>🔔 YOUR BUZZ — {secsLeft}s!</div>
-                <HitListPad songs={colSongs} deadline={r.buzzEndsAt} onSubmit={submitAnswer} onType={sendTyping} />
+                {r.choices ? (
+                  <HitListChoices choices={r.choices} urgent onPick={i => { void api.stageHitlistChoose(me.id, i); }} />
+                ) : (
+                  <HitListPad songs={colSongs} deadline={r.buzzEndsAt} onSubmit={submitAnswer} onType={sendTyping} />
+                )}
               </div>
             ) : isBuzz ? (
               <>
@@ -2119,7 +2134,11 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   </p>
                 ) : (
                   <>
-                    <HitListPad songs={colSongs} deadline={r.endsAt} onSubmit={submitAnswer} onType={sendTyping} />
+                    {r.choices ? (
+                      <HitListChoices choices={r.choices} onPick={i => { void api.stageHitlistChoose(me.id, i); }} />
+                    ) : (
+                      <HitListPad songs={colSongs} deadline={r.endsAt} onSubmit={submitAnswer} onType={sendTyping} />
+                    )}
                     {r.kind === 'chart' && myTeam && myTeam.skips > 0 && (
                       <button type="button" className="btn small" style={{ width: '100%' }} onClick={() => void api.stageHitListSkip(me.id)}>
                         <i className="bi bi-skip-forward-fill" /> {duelTeam ? 'Pass it over (1 per game)' : 'Skip this one (1 per game)'}
@@ -3566,6 +3585,25 @@ function HitListQuickSources({ current }: { current: string }) {
           onClick={() => void api.stageSettings({ modeOptions: { hitlist: { source: x.id } } })}>
           {x.name} · {x.songs}
         </button>
+      ))}
+    </div>
+  );
+}
+
+
+/** Multiple-choice answering — four big title buttons, one tap locks it in. */
+function HitListChoices({ choices, onPick, urgent }: { choices: string[]; onPick: (idx: number) => void; urgent?: boolean }) {
+  const [picked, setPicked] = useState<number | null>(null);
+  return (
+    <div className={`stage-hl-choices${urgent ? ' urgent' : ''}`}>
+      {choices.map((c, i) => (
+        <button
+          key={i}
+          type="button"
+          className={`stage-hl-choice${picked === i ? ' picked' : ''}`}
+          disabled={picked !== null}
+          onClick={() => { setPicked(i); onPick(i); }}
+        >{c}</button>
       ))}
     </div>
   );

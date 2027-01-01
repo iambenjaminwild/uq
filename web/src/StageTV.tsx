@@ -3930,6 +3930,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                             >{label}</button>
                           ))}
                         </div>
+                        <div className="stage-hl-modes" role="group" aria-label="Answer mode">
+                          {([['type', 'Type answers'], ['choice', 'Multiple choice']] as const).map(([m, label]) => (
+                            <button
+                              key={m}
+                              type="button"
+                              className={`stage-chip${(stage.settings.modeOptions?.hitlist?.answerMode ?? 'type') === m ? ' active' : ''}`}
+                              onClick={() => void api.stageSettings({ modeOptions: { hitlist: { answerMode: m } } })}
+                            >{label}</button>
+                          ))}
+                        </div>
                         <HitListSourcePicker activeCol={activeCol} source={stage.settings.modeOptions?.hitlist?.source ?? ''} />
                       </div>
                       {teamMode === 'teams' && (
@@ -4446,6 +4456,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   : 'First to buzz names the tune!'}
               </h1>
             </header>
+
+            {r.clue && !r.revealed && (
+              <div className="stage-hl-clue-tv">💡 CLUE — {r.clue}</div>
+            )}
 
             <div className="stage-hl-arena">
               <div className="stage-hl-rail">

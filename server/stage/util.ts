@@ -24,7 +24,7 @@ export function defaultModeOptions(): StageModeOptions {
     medley: { songs: 4, sliceSec: 40, filter: 'all' },
     finishLyric: { everyNth: 4, vocals: 'mute', songs: 3 },
     blindBars: { difficulty: 'standard' },
-    hitlist: { teamMode: 'teams', chartSongs: 8, source: '' },
+    hitlist: { teamMode: 'teams', chartSongs: 8, source: '', answerMode: 'type' },
     battle: { voteSecs: 15, optionsPerVote: 2, bracketSize: 8 },
     singing: { difficulty: 'medium', autoRotate: false, noFail: true },
   };
@@ -52,6 +52,7 @@ export function mergeModeOptions(cur: StageModeOptions, patch: any): StageModeOp
     if (['solo', 'pairs', 'teams'].includes(String(hl.teamMode))) o.hitlist.teamMode = hl.teamMode;
     if (typeof hl.chartSongs === 'number') o.hitlist.chartSongs = Math.max(4, Math.min(10, Math.round(hl.chartSongs)));
     if (typeof hl.source === 'string') o.hitlist.source = hl.source.slice(0, 60);
+    if (hl.answerMode === 'type' || hl.answerMode === 'choice') o.hitlist.answerMode = hl.answerMode;
   }
   const pm = patch.passTheMic;
   if (pm) {

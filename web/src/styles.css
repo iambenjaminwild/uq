@@ -10074,3 +10074,13 @@ html.cast-lite .fs-bg {
 .stage-hl-override-btns { display: flex; gap: 6px; flex-shrink: 0; }
 /* Hit List — quick draw-source picker in the game lobby */
 .stage-hl-sources { display: flex; flex-direction: column; gap: 6px; align-items: center; margin-top: 6px; }
+
+/* Hit List — multiple choice + clue */
+.stage-hl-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.stage-hl-choice { padding: 14px 16px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.18); background: rgba(255,255,255,.05); color: inherit; font-size: 16px; font-weight: 700; text-align: left; cursor: pointer; transition: transform .08s, border-color .15s; }
+.stage-hl-choice:active { transform: scale(.98); }
+.stage-hl-choice.picked { border-color: #f59e0b; background: rgba(245,158,11,.15); }
+.stage-hl-choices.urgent .stage-hl-choice { border-color: rgba(236,72,153,.5); }
+.stage-hl-clue { margin: 8px auto; padding: 8px 14px; border-radius: 10px; background: rgba(245,158,11,.12); border: 1px solid rgba(245,158,11,.35); font-size: 14px; text-align: center; max-width: 480px; }
+.stage-hl-hintbtn { width: 100%; margin: 6px 0; opacity: .85; }
+.stage-hl-clue-tv { margin: 4px auto 10px; padding: 10px 22px; border-radius: 12px; background: rgba(245,158,11,.14); border: 1.5px solid rgba(245,158,11,.4); font-size: 20px; font-weight: 700; text-align: center; width: fit-content; }
