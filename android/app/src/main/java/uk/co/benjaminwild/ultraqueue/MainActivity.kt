@@ -479,6 +479,9 @@ return v.call(this,u,o);};}});
         fun getApkAsset(): String = APK_ASSET
 
         @JavascriptInterface
+        fun getInputMics(): String = TvInputBridge.listInputMicsJson(this@MainActivity)
+
+        @JavascriptInterface
         fun getAudioLatencyMs(): Int = TvAudioLatency.getOutputLatencyMs(this@MainActivity)
 
         @JavascriptInterface
@@ -577,6 +580,9 @@ return v.call(this,u,o);};}});
                     )
                     return true
                 }
+            }
+            if (TvInputBridge.dispatchBuzzerIfMatched(webView, keyCode, event)) {
+                return true
             }
         }
         return super.onKeyDown(keyCode, event)
