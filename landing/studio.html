@@ -313,7 +313,7 @@
     <h1>UQ <span class="grad">Studio</span></h1>
     <p class="sub">
       A piano-roll editor for karaoke charts, right inside UltraQueue. Fix off-key notes,
-      re-time syllables, split and merge lyrics against the waveform — then sing it back
+      re-time syllables, split and merge lyrics against the waveform, then sing it back
       with your mic before you publish.
     </p>
     <div class="rollmock" aria-hidden="true">
@@ -341,7 +341,7 @@
     <div class="grid">
       <div class="card">
         <h3><i class="bi bi-arrows-move"></i> Piano-roll editing</h3>
-        <p>Drag a note's body to move it in time <em>and</em> pitch, drag either edge to change its length, and marquee-select or shift-click to grab a whole phrase. Snap to 1/16, 1/8 or 1/4 — or go free.</p>
+        <p>Drag a note's body to move it in time <em>and</em> pitch, drag either edge to change its length, and marquee-select or shift-click to grab a whole phrase. Snap to 1/16, 1/8 or 1/4, or go free.</p>
       </div>
       <div class="card">
         <h3><i class="bi bi-scissors"></i> Split &amp; merge syllables</h3>
@@ -349,19 +349,19 @@
       </div>
       <div class="card">
         <h3><i class="bi bi-soundwave"></i> Waveform + ghost</h3>
-        <p>The vocal-centre waveform sits on top with the instrumental side channel underneath as a ghost — computed in the browser via mid/side split, no stems required. See exactly where syllables land.</p>
+        <p>The vocal-centre waveform sits on top with the instrumental side channel underneath as a ghost, computed in the browser via mid/side split, no stems required. See exactly where syllables land.</p>
       </div>
       <div class="card">
         <h3><i class="bi bi-thermometer-half"></i> Confidence heatmap</h3>
-        <p>Auto-detected notes tint by confidence — anything under <b>0.65</b> is outlined in red so sketchy guesses stand out at a glance. Fix the red ones, skim the rest.</p>
+        <p>Auto-detected notes tint by confidence: anything under <b>0.65</b> is outlined in red so sketchy guesses stand out at a glance. Fix the red ones, skim the rest.</p>
       </div>
       <div class="card">
         <h3><i class="bi bi-magic"></i> Detect key &amp; quantize</h3>
-        <p>Krumhansl&ndash;Schmuckler key detection reads the chart and names its key — then quantize snaps stray notes into the scale. One click fixes a whole line of off-by-one pitches.</p>
+        <p>Krumhansl&ndash;Schmuckler key detection reads the chart and names its key, then quantize snaps stray notes into the scale. One click fixes a whole line of off-by-one pitches.</p>
       </div>
       <div class="card">
         <h3><i class="bi bi-mic"></i> Preview as singer</h3>
-        <p>Turn on the mic preview and sing the chart — a live YIN pitch trail paints over the roll, green when you're on the note. Broken notes are obvious before publishing, with an in-tune % readout.</p>
+        <p>Turn on the mic preview and sing the chart and a live YIN pitch trail paints over the roll, green when you're on the note. Broken notes are obvious before publishing, with an in-tune % readout.</p>
       </div>
     </div>
   </div>
@@ -382,11 +382,11 @@
       </div>
       <div class="card">
         <h3><i class="bi bi-arrow-counterclockwise"></i> Undo, autosave, publish</h3>
-        <p>Full undo/redo history plus drafts autosaved to the browser — leave and come back, Studio offers to restore your work. Publish writes the chart back, backs up the original and clears its health flag.</p>
+        <p>Full undo/redo history plus drafts autosaved to the browser. Leave and come back; Studio offers to restore your work. Publish writes the chart back, backs up the original and clears its health flag.</p>
       </div>
       <div class="card">
         <h3><i class="bi bi-filetype-txt"></i> UltraStar TXT in &amp; out</h3>
-        <p>Charts stay as note data, not parsed text — but import any community <code>.txt</code>/<code>.ult</code> chart and export back out in UltraStar format whenever you want.</p>
+        <p>Charts stay as note data, not parsed text, but import any community <code>.txt</code>/<code>.ult</code> chart and export back out in UltraStar format whenever you want.</p>
       </div>
       <div class="card">
         <h3><i class="bi bi-folder2-open"></i> Two-pane Media File Manager</h3>
@@ -398,7 +398,7 @@
       </div>
       <div class="card">
         <h3><i class="bi bi-phone"></i> Condensed Mobile Studio</h3>
-        <p>On phones, Studio switches to a touch-friendly 3-tab review shell (<b>Review</b> / <b>Lyrics</b> / <b>More</b>) with sticky transport controls — with a desktop-editor toggle anytime.</p>
+        <p>On phones, Studio switches to a touch-friendly 3-tab review shell (<b>Review</b> / <b>Lyrics</b> / <b>More</b>) with sticky transport controls, with a desktop-editor toggle anytime.</p>
       </div>
     </div>
     <div class="tablewrap">
@@ -425,15 +425,15 @@
     <div class="grid">
       <div class="card">
         <h3><i class="bi bi-gear"></i> From UQ settings</h3>
-        <p><b>Settings &rarr; UQ Studio</b> shows a searchable song picker — pick a track and you're straight into the piano roll.</p>
+        <p><b>Settings &rarr; UQ Studio</b> shows a searchable song picker. Pick a track and you're straight into the piano roll.</p>
       </div>
       <div class="card">
         <h3><i class="bi bi-pencil-square"></i> From the song editor</h3>
-        <p>Every song's edit dialog has an <b>UQ Studio</b> button in the header — jump from lyric touch-ups to deep chart surgery in one tap. The route is <code>#studio/&lt;song&gt;</code> if you want to link to it directly.</p>
+        <p>Every song's edit dialog has an <b>UQ Studio</b> button in the header. Jump from lyric touch-ups to deep chart surgery in one tap. The route is <code>#studio/&lt;song&gt;</code> if you want to link to it directly.</p>
       </div>
       <div class="card">
         <h3><i class="bi bi-shield-check"></i> Safe by default</h3>
-        <p>Publishing backs up the original chart file and marks the song's timing reviewed — never silently mutates a chart. Optional <code>UQ_STUDIO_TOKEN</code> / viewer-role auth &amp; CSRF guard protect Studio when exposed beyond localhost.</p>
+        <p>Publishing backs up the original chart file and marks the song's timing reviewed and never silently mutates a chart. Optional <code>UQ_STUDIO_TOKEN</code> / viewer-role auth &amp; CSRF guard protect Studio when exposed beyond localhost.</p>
       </div>
     </div>
     <div class="note">
@@ -449,7 +449,7 @@
   <div class="wrap foot">
     <div class="foot-brand">
       <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
-      <p>Self-hosted karaoke parties — on every phone in the room.</p>
+      <p>Self-hosted karaoke parties, on every phone in the room.</p>
       <a class="foot-gh" href="https://github.com/iambenjaminwild/uq" aria-label="UltraQueue on GitHub" title="GitHub"><i class="bi bi-github"></i></a>
       <a class="btn btn-primary" href="download"><i class="bi bi-download"></i>Download UQ Stage</a>
     </div>
@@ -500,7 +500,7 @@
     <div class="cookie-row">
       <div>
         <strong>No cookies, no trackers</strong>
-        <p>This site sets zero cookies and runs no analytics — nothing you do here is sent anywhere.</p>
+        <p>This site sets zero cookies and runs no analytics, so nothing you do here is sent anywhere.</p>
       </div>
     </div>
     <div class="cookie-row">
