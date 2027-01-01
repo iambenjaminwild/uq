@@ -482,6 +482,9 @@ return v.call(this,u,o);};}});
         fun getAudioLatencyMs(): Int = TvAudioLatency.getOutputLatencyMs(this@MainActivity)
 
         @JavascriptInterface
+        fun isLowRam(): Boolean = TvPerformance.isLowRamDevice(this@MainActivity)
+
+        @JavascriptInterface
         fun openDiagnostics() {
             runOnUiThread { TvResilience.collectAndShowDiagnostics(this@MainActivity, realBase) }
         }
@@ -701,11 +704,13 @@ return v.call(this,u,o);};}});
             }
         }
         webView = wv
+        TvPerformance.applyWebViewTuning(this, wv)
         setContentView(wv)
         val startUrl = if (proxyMode) "$PROXY_ORIGIN/" else url
-        val targetUrl = if (isTvDevice() && !startUrl.contains("#")) {
+        val baseTarget = if (isTvDevice() && !startUrl.contains("#")) {
             startUrl.trimEnd('/') + "/#stage"
         } else startUrl
+        val targetUrl = TvPerformance.decorateStageUrl(this, baseTarget)
         wv.loadUrl(targetUrl)
     }
 

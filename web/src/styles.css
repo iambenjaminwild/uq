@@ -9933,6 +9933,15 @@ html.obs-mode, html.obs-mode body, html.obs-mode #root {
 .autoplay-pill { display: inline-flex; align-items: center; gap: 10px; }
 .autoplay-pill .icon-btn { flex-shrink: 0; }
 
+/* Opt-in low-power mode for phone controllers during long parties */
+html.uq-low-power .stage-phone-root *,
+html.uq-low-power .stage-phone-root *::before,
+html.uq-low-power .stage-phone-root *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
 /* Opt-in Cast Lite Mode (wireless mirroring smoothness; off by default) */
 html.cast-lite .stage-tv-root,
 html.cast-lite .stage-tv-root *,
