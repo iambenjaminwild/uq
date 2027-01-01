@@ -1,3 +1,4 @@
+import './stage.css';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
