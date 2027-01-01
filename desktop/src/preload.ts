@@ -14,6 +14,7 @@ const api = {
   getServerInfo: () => ipcRenderer.invoke('server:info'),
   copyJoinLink: () => ipcRenderer.invoke('server:copy-join-link'),
   restartServer: () => ipcRenderer.invoke('server:restart'),
+  reconfigure: () => ipcRenderer.invoke('app:reconfigure'),
   // diagnostics
   copyLogs: () => ipcRenderer.invoke('logs:copy'),
   openDataFolder: () => ipcRenderer.invoke('shell:open-data'),
