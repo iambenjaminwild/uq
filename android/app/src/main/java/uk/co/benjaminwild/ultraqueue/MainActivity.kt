@@ -389,6 +389,9 @@ return v.call(this,u,o);};}});
         fun getApkAsset(): String = APK_ASSET
 
         @JavascriptInterface
+        fun getInputMics(): String = TvInputBridge.listInputMicsJson(this@MainActivity)
+
+        @JavascriptInterface
         fun setKeepScreenOn(on: Boolean) {
             runOnUiThread {
                 if (on) {
@@ -459,6 +462,9 @@ return v.call(this,u,o);};}});
                     )
                     return true
                 }
+            }
+            if (TvInputBridge.dispatchBuzzerIfMatched(webView, keyCode, event)) {
+                return true
             }
         }
         return super.onKeyDown(keyCode, event)
