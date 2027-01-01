@@ -8,6 +8,7 @@ import { idbAll, idbDel } from './studioDb';
 import { prefetchStudio } from './studioLoad';
 import { StudioJobsTrayMount } from './StudioShell';
 import { StudioSearch } from './StudioSearch';
+import { StudioNewProject } from './StudioNewProject';
 import './studio.css';
 
 // Dashboard → page handoff: stash instant header data + an already-running
@@ -37,8 +38,49 @@ type Tab = 'projects' | 'playlists' | 'health' | 'media' | 'library';
 export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('projects');
   const [theme] = useState(() => loadStudioCfg().theme);
+  const [dragging, setDragging] = useState(false);
+  const [droppedFile, setDroppedFile] = useState<File | null>(null);
+  const dragDepth = useRef(0);
+
+  const onDragEnter = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dragDepth.current++;
+    setDragging(true);
+  };
+  const onDragOver = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+  };
+  const onDragLeave = () => {
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  };
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      setTab('projects');
+      setDroppedFile(file);
+    }
+  };
+
   return (
-    <div className={`studio-root studio-dash ${theme === 'light' ? 'light' : ''}`}>
+    <div
+      className={`studio-root studio-dash ${theme === 'light' ? 'light' : ''}`}
+      onDragEnter={onDragEnter}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      {dragging && (
+        <div className="snw-drop-overlay" role="status">
+          <i className="bi bi-cloud-arrow-up" />
+          <strong>Drop audio, video, .txt or .uqsp to start a new project</strong>
+        </div>
+      )}
       <header className="studio-head">
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Back">
           <i className="bi bi-arrow-left" />
@@ -60,7 +102,7 @@ export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: ()
           ))}
         </nav>
         <div className="studio-dash-pane">
-          {tab === 'projects' && <ProjectsTab songs={songs} />}
+          {tab === 'projects' && <ProjectsTab songs={songs} droppedFile={droppedFile} onClearDroppedFile={() => setDroppedFile(null)} />}
           {tab === 'playlists' && <PlaylistsTab songs={songs} />}
           {tab === 'health' && <HealthTab />}
           {tab === 'media' && <MediaTab songs={songs} />}
@@ -86,7 +128,7 @@ function relTime(t: number): string {
 
 /* ------------------------------ projects ------------------------------ */
 
-function ProjectsTab({ songs }: { songs: Song[] }) {
+function ProjectsTab({ songs, droppedFile, onClearDroppedFile }: { songs: Song[]; droppedFile?: File | null; onClearDroppedFile?: () => void }) {
   const [projects, setProjects] = useState<StudioProjectSummary[]>([]);
   const [folder, setFolder] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -326,13 +368,22 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
           <div className="studio-empty"><p className="muted small">No projects match.</p></div>
         )}
       </div>
-      {creating && (
-        <NewProjectModal
+      {(creating || droppedFile) && (
+        <StudioNewProject
           songs={songs}
           folders={folders}
-          initialFolder={folder}
-          onCreated={id => { setCreating(false); location.hash = `#studio/proj/${encodeURIComponent(id)}`; }}
-          onClose={() => setCreating(false)}
+          initialFolder={folder ?? ''}
+          initialFile={droppedFile ?? null}
+          onImportUqsp={importUqsp}
+          onCreated={id => {
+            setCreating(false);
+            onClearDroppedFile?.();
+            location.hash = `#studio/proj/${encodeURIComponent(id)}`;
+          }}
+          onClose={() => {
+            setCreating(false);
+            onClearDroppedFile?.();
+          }}
         />
       )}
     </div>
