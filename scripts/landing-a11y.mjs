@@ -19,7 +19,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const LANDING = join(ROOT, 'landing');
 const LIST_ONLY = process.argv.includes('--list');
 
-const PAGES = ['index.html', 'changelog.html', 'download.html', 'features.html', 'hardware.html', 'press-kit.html', 'roadmap.html', 'songs.html', 'studio.html', 'support.html', 'uq.html', 'privacy.html'];
+const PAGES = ['index.html', 'changelog.html', 'download.html', 'features.html', 'hardware.html', 'press-kit.html', 'songs.html', 'studio.html', 'support.html', 'uq.html', 'privacy.html'];
 const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ico': 'image/x-icon', '.xml': 'application/xml', '.txt': 'text/plain', '.jpg': 'image/jpeg' };
 
 const server = createServer((req, res) => {

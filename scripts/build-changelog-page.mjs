@@ -68,8 +68,8 @@ const cards = releases.map(release => {
   const pre = release.prerelease ? '<span class="release-tag">Pre-release</span>' : '';
   const body = renderBody(release.body || 'Release notes are available on GitHub.');
   return `<details class="release-card">
-  <summary class="release-head"><h2><a href="${escapeHtml(release.html_url)}" rel="noopener">${escapeHtml(title)}</a></h2>${pre}${dateLabel}</summary>
-  <div class="release-body">${body}</div>
+  <summary class="release-head"><h2>${escapeHtml(title)}</h2>${pre}${dateLabel}</summary>
+  <div class="release-body"><p><a href="${escapeHtml(release.html_url)}" rel="noopener">View release on GitHub &rarr;</a></p>${body}</div>
 </details>`;
 }).join('\n');
 
