@@ -3930,11 +3930,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                             >{label}</button>
                           ))}
                         </div>
-                        {activeCol && (
-                          <span className="muted small">
-                            Draws from <strong>{activeCol.name}</strong> ({activeCol.songIds.length} songs{activeCol.songIds.length < 12 ? ' — needs 12+' : ''})
-                          </span>
-                        )}
+                        <HitListSourcePicker activeCol={activeCol} source={stage.settings.modeOptions?.hitlist?.source ?? ''} />
                       </div>
                       {teamMode === 'teams' && (
                         <div className="stage-hl-lobby-teams">
@@ -6984,5 +6980,48 @@ function StageCollectionArt({ collection: c, hue }: { collection: { id: string; 
         <i className={`bi ${c.icon ?? 'bi-collection'}`} />
       )}
     </span>
+  );
+}
+
+
+/** Hit List lobby — quick draw-source chips: the shelf on the carousel plus
+ *  whole-library / decade / genre cuts big enough for a game. */
+function HitListSourcePicker({ activeCol, source }: {
+  activeCol: { id: string; name: string; songIds: string[] } | undefined;
+  source: string;
+}) {
+  const [sources, setSources] = useState<{ id: string; name: string; songs: number }[]>([]);
+  useEffect(() => {
+    let dead = false;
+    fetch('/api/stage/hitlist/sources').then(r => r.json()).then(d => {
+      if (!dead) setSources(d.sources ?? []);
+    }).catch(() => {});
+    return () => { dead = true; };
+  }, []);
+  const shelfOk = activeCol && activeCol.songIds.length >= 6;
+  const pick = (id: string) => { void api.stageSettings({ modeOptions: { hitlist: { source: id } } }); };
+  const label = !source
+    ? activeCol ? `${activeCol.name} (${activeCol.songIds.length})` : '—'
+    : source === 'all' ? 'Whole library'
+    : (sources.find(x => x.id === source)?.name ?? source);
+  return (
+    <div className="stage-hl-sources">
+      <span className="muted small">Draws from <strong>{label}</strong></span>
+      <div className="stage-hl-modes" role="group" aria-label="Draw source">
+        {shelfOk && (
+          <button type="button" className={`stage-chip${!source ? ' active' : ''}`} onClick={() => pick('')}>
+            Shelf: {activeCol!.name}
+          </button>
+        )}
+        {sources.map(x => (
+          <button key={x.id} type="button" className={`stage-chip${source === x.id ? ' active' : ''}`} onClick={() => pick(x.id)}>
+            {x.name} · {x.songs}
+          </button>
+        ))}
+      </div>
+      {!shelfOk && !source && activeCol && (
+        <span className="muted small">The shelf needs 6+ songs — pick a draw above.</span>
+      )}
+    </div>
   );
 }

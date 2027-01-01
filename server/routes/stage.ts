@@ -312,6 +312,53 @@ app.post('/api/stage/minigame/ready', (req, res) => {
   if (!playerId) return res.status(400).json({ error: 'playerId required' });
   res.json(stageRoom.miniGameReady(playerId, req.body?.ready !== false));
 });
+/** Playable-library song ids for a Hit List draw source. '' / 'collection' fall
+ *  back to carousel behaviour — handled by the caller. */
+function hitlistSourceSongs(source: string): { name: string; songIds: string[] } | null {
+  const playable = library.songs.filter(x => x.hasAudio !== false);
+  if (source === 'all') return { name: 'Whole library', songIds: playable.map(x => x.id) };
+  const dm = /^decade:(\d{4})s$/.exec(source);
+  if (dm) {
+    const y0 = parseInt(dm[1], 10);
+    const ids = playable.filter(x => {
+      const y = parseInt(String(x.year ?? ''), 10);
+      return y >= y0 && y < y0 + 10;
+    }).map(x => x.id);
+    return { name: `${dm[1]}s`, songIds: ids };
+  }
+  const gm = /^genre:(.+)$/.exec(source);
+  if (gm) {
+    const want = gm[1].toLowerCase();
+    const ids = playable.filter(x => String(x.genre ?? '').toLowerCase() === want).map(x => x.id);
+    return { name: gm[1], songIds: ids };
+  }
+  return null;
+}
+
+app.get('/api/stage/hitlist/sources', (_req, res) => {
+  const playable = library.songs.filter(x => x.hasAudio !== false);
+  const out: { id: string; name: string; songs: number }[] = [];
+  if (playable.length >= HITLIST_MIN_SONGS) out.push({ id: 'all', name: 'Whole library', songs: playable.length });
+  const decades = new Map<number, number>();
+  const genres = new Map<string, number>();
+  for (const x of playable) {
+    const y = parseInt(String(x.year ?? ''), 10);
+    if (y >= 1900 && y < 2100) {
+      const d = Math.floor(y / 10) * 10;
+      decades.set(d, (decades.get(d) ?? 0) + 1);
+    }
+    const g = String(x.genre ?? '').trim();
+    if (g) genres.set(g, (genres.get(g) ?? 0) + 1);
+  }
+  for (const [d, n] of [...decades.entries()].sort((a, b) => b[0] - a[0])) {
+    if (n >= HITLIST_MIN_SONGS) out.push({ id: `decade:${d}s`, name: `${d}s`, songs: n });
+  }
+  for (const [g, n] of [...genres.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)) {
+    if (n >= HITLIST_MIN_SONGS) out.push({ id: `genre:${g.toLowerCase()}`, name: g, songs: n });
+  }
+  res.json({ sources: out });
+});
+
 app.post('/api/stage/minigame/begin', (req, res) => {
   const snap = stageRoom.snapshot();
   const kind = snap.phase === 'minigame-lobby' ? snap.minigameLobby?.kind ?? snap.activeMiniGame : snap.activeMiniGame;
@@ -334,14 +381,20 @@ app.post('/api/stage/minigame/begin', (req, res) => {
     ));
   }
   if (kind === 'hitlist') {
-    const mo = snap.settings.modeOptions.hitlist ?? { teamMode: 'teams' as const, chartSongs: 8 };
+    const mo = snap.settings.modeOptions.hitlist ?? { teamMode: 'teams' as const, chartSongs: 8, source: '' };
     const cols = evalCollections();
+    // quick-setup sources (whole library / decade / genre) take priority when set;
+    // an explicit collectionId in the request or the carousel shelf is the fallback
+    const src = hitlistSourceSongs(mo.source);
     const wantId = String(req.body?.collectionId ?? '') || snap.carousel.collection || '';
-    const col = wantId
+    const fallbackCol = wantId
       ? cols.find(c => c.id === wantId)
       : cols.find(c => c.songIds.length >= HITLIST_MIN_SONGS) ?? cols[0];
+    const col = src && src.songIds.length >= HITLIST_MIN_SONGS
+      ? { id: mo.source, name: src.name, songIds: src.songIds }
+      : fallbackCol;
     if (!col || col.songIds.length < HITLIST_MIN_SONGS) {
-      return res.status(400).json({ error: `The Hit List needs ${HITLIST_MIN_SONGS}+ songs in a collection — pick a bigger shelf.` });
+      return res.status(400).json({ error: `The Hit List needs ${HITLIST_MIN_SONGS}+ songs — pick a bigger shelf, or a whole-library/decade/genre draw.` });
     }
     const plan = planRounds(col.songIds, { chart: mo.chartSongs });
     const players = snap.players.filter(p => p.role !== 'audience');
