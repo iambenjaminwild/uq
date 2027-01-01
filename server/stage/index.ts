@@ -321,7 +321,12 @@ export class StageRoom {
         ? {
             ...this.state.hitlist,
             rounds: this.state.hitlist.rounds.map(r => {
-              if (r.revealed) return { ...r };
+              // correctIdx + clueSecret are server-only — never serialised, even
+              // post-reveal (the answer itself is public by then anyway)
+              if (r.revealed) {
+                const { correctIdx: _ci, clueSecret: _cs, ...pub } = r;
+                return { ...pub };
+              }
               const answers: typeof r.answers = {};
               for (const [tid, a] of Object.entries(r.answers)) {
                 const publicGuess = r.buzzWinner === tid;
@@ -344,7 +349,8 @@ export class StageRoom {
               for (const [tid, ty] of Object.entries(r.typing ?? {})) {
                 typing[tid] = tid === publicTeam ? ty : {};
               }
-              return { ...r, songId: '', title: '', artist: '', answers, crowdGuesses, typing };
+              const { correctIdx: _ci, clueSecret: _cs, ...pub } = r;
+              return { ...pub, songId: '', title: '', artist: '', answers, crowdGuesses, typing };
             }),
           }
         : null,
@@ -2415,7 +2421,8 @@ export class StageRoom {
     // chart duel — only the team on the clock may answer
     if (r.kind === 'chart' && r.duelTurn && r.duelTurn !== team.id) return this.snapshot();
     const base = scoreAnswer(sg, ag, r.title, r.artist);
-    const points = this.hitlistScaledPoints(r, base.points, now);
+    let points = this.hitlistScaledPoints(r, base.points, now);
+    if (r.hints?.[team.id]) points = Math.round(points * 0.75);
     r.answers[team.id] = {
       songGuess: sg || undefined, artistGuess: ag || undefined,
       song: base.song, artist: base.artist, points, at: now,
@@ -2492,6 +2499,101 @@ export class StageRoom {
     ans.overridden = verdict;
     this.emit();
     return this.snapshot();
+  }
+
+  /** Multiple-choice answer — pick one of the round's four titles. Same seating,
+   *  buzz and duel rules as typed answers; correctness is song-only (choice mode
+   *  has no artist bonus). The pick is stored as the guess string so reveal
+   *  screens show what the team went with. */
+  hitlistChoose(playerId: string, idx: number): StageState {
+    const hl = this.state.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (!hl || !r || this.state.phase !== 'hitlist' || r.revealed || hl.finished) return this.snapshot();
+    if (!r.choices || r.correctIdx == null || idx < 0 || idx >= r.choices.length) return this.snapshot();
+    const team = this.hitlistTeamOf(playerId);
+    if (!team) {
+      if (!this.state.players.some(p => p.id === playerId)) return this.snapshot();
+      r.crowdGuesses ??= {};
+      if (r.crowdGuesses[playerId]) return this.snapshot();
+      const song = idx === r.correctIdx;
+      r.crowdGuesses[playerId] = {
+        songGuess: r.choices[idx], song, artist: false, points: 0, at: Date.now(),
+      };
+      this.emit();
+      return this.snapshot();
+    }
+    if (r.answers[team.id]) return this.snapshot();
+    const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
+    if (isBuzz && r.buzzWinner !== team.id) return this.snapshot();
+    if (r.kind === 'chart' && r.duelTurn && r.duelTurn !== team.id) return this.snapshot();
+    const song = idx === r.correctIdx;
+    const now = Date.now();
+    // choice mode: song points only — no artist, no both-bonus
+    let points = this.hitlistScaledPoints(r, song ? 400 : 0, now);
+    if (r.hints?.[team.id]) points = Math.round(points * 0.75);
+    r.answers[team.id] = {
+      songGuess: r.choices[idx], song, artist: false, points, at: now,
+    };
+    team.score += points;
+    this.hitlistAfterAnswer(r, team, isBuzz, points, now);
+    return this.snapshot();
+  }
+
+  /** Buy the round's public clue — visible to EVERYONE on the TV, but only the
+   *  buying team pays: a 25% cut on whatever they score this round. Party rule:
+   *  sometimes you buy the room a hint just to keep your own hopes alive. */
+  hitlistHint(playerId: string): StageState {
+    const hl = this.state.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (!hl || !r || this.state.phase !== 'hitlist' || r.revealed || hl.finished) return this.snapshot();
+    const team = this.hitlistTeamOf(playerId);
+    if (!team || r.answers[team.id] || !r.clueSecret) return this.snapshot();
+    r.hints ??= {};
+    if (r.hints[team.id]) return this.snapshot();
+    r.hints[team.id] = true;
+    r.clue = r.clueSecret;
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Shared post-answer flow for typed + choice answers: buzz resolution,
+   *  all-play reveal triggering and chart duel turn handoff. */
+  private hitlistAfterAnswer(r: StageHitListRound, team: StageHitListTeam, isBuzz: boolean, points: number, now: number): void {
+    const hl = this.state.hitlist!;
+    if (isBuzz) {
+      if (points > 0) {
+        this.revealHitList();
+      } else {
+        r.lockouts[team.id] = now + HITLIST_WRONG_LOCKOUT_MS;
+        r.buzzWinner = null;
+        r.buzzEndsAt = null;
+        if (hl.teams.every(t => (r.lockouts[t.id] ?? 0) > now || t.id === team.id || !!r.answers[t.id])) {
+          this.revealHitList();
+        } else {
+          this.resumeHitlistClip();
+        }
+      }
+      return;
+    }
+    if (r.kind !== 'sing' && hl.teams.every(t => r.answers[t.id])) this.revealHitList();
+    else if (r.kind === 'chart' && r.duelTurn === team.id && points > 0) {
+      this.revealHitList();
+    } else if (r.kind === 'chart' && r.duelTurn === team.id && points === 0) {
+      const other = hl.teams.find(t => t.id !== team.id);
+      if (other) {
+        r.duelTurn = other.id;
+        r.endsAt = now + HITLIST_TYPE_WINDOW_MS;
+        this.clearHitlistTimer();
+        this.hitlistTimer = setTimeout(() => {
+          this.hitlistTimer = null;
+          const cur = this.state.hitlist;
+          if (this.state.phase === 'hitlist' && cur === hl && cur.rounds[cur.index] === r && !r.revealed) {
+            this.revealHitList();
+          }
+        }, HITLIST_TYPE_WINDOW_MS);
+        this.emit();
+      }
+    } else this.emit();
   }
 
   /** Chart Rundown pass — one per team per game. */

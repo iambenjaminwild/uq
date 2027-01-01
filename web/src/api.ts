@@ -1347,6 +1347,10 @@ export const api = {
     req<StageState>('POST', '/api/stage/hitlist/skip', { playerId }),
   stageHitlistOverride: (teamId: string, verdict: 'accept' | 'reject') =>
     req<StageState>('POST', '/api/stage/hitlist/override', { teamId, verdict }),
+  stageHitlistChoose: (playerId: string, idx: number) =>
+    req<StageState>('POST', '/api/stage/hitlist/choose', { playerId, idx }),
+  stageHitlistHint: (playerId: string) =>
+    req<StageState>('POST', '/api/stage/hitlist/hint', { playerId }),
   stageHitListSing: (scores: Record<string, number>) =>
     req<StageState>('POST', '/api/stage/hitlist/sing', { scores }),
   stageHitListReveal: () => req<StageState>('POST', '/api/stage/hitlist/reveal', {}),

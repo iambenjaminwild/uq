@@ -402,12 +402,31 @@ app.post('/api/stage/minigame/begin', (req, res) => {
     const names = snap.minigameLobby?.hitlistNames ?? {};
     const teams = buildHitListTeams(mo.teamMode, players, picks, names);
     if (!teams.length) return res.status(400).json({ error: 'The Hit List needs at least one player.' });
+    const choiceMode = mo.answerMode === 'choice';
+    const poolTitles = col.songIds.map(id => library.song(id)?.title).filter((t): t is string => !!t);
     const rounds = plan.map(p => {
       const s = library.song(p.songId)!;
       const spec = clipSpec(p.kind, s.lengthMs ?? 0);
+      // multiple-choice: correct title + three distinct distractors from the pool
+      let choices: string[] | undefined;
+      let correctIdx: number | undefined;
+      if (choiceMode && poolTitles.length >= 4) {
+        const others = poolTitles.filter(t => t !== s.title).sort(() => Math.random() - 0.5).slice(0, 3);
+        choices = [s.title, ...others].sort(() => Math.random() - 0.5);
+        correctIdx = choices.indexOf(s.title);
+      }
+      // the buyable clue — year · genre when known, title initials otherwise
+      const yg = [s.year, s.genre].filter(x => x && String(x).trim()).join(' · ');
+      const initials = s.title.split(/\s+/).map(w => w[0]?.toUpperCase() ?? '').filter(Boolean).join('.');
+      const clueParts: string[] = [];
+      if (yg) clueParts.push(yg);
+      if (initials) clueParts.push(`initials ${initials}`);
+      clueParts.push(`by an artist starting with “${(s.artist[0] ?? '?').toUpperCase()}”`);
+      const clueSecret = clueParts.join(' · ');
       return {
         kind: p.kind, songId: s.id, title: s.title, artist: s.artist,
         hasCover: !!s.hasCover, clipFromSec: spec.fromSec, clipSecs: spec.secs,
+        choices, correctIdx, clueSecret,
       };
     });
     return res.json(stageRoom.startHitList({
@@ -544,6 +563,12 @@ app.post('/api/stage/hitlist/override', (req, res) => {
   const verdict = req.body?.verdict === 'accept' ? 'accept' : req.body?.verdict === 'reject' ? 'reject' : null;
   if (!verdict) return res.status(400).json({ error: 'verdict must be accept or reject' });
   res.json(stageRoom.hitlistOverride(String(req.body?.teamId ?? ''), verdict));
+});
+app.post('/api/stage/hitlist/choose', (req, res) => {
+  res.json(stageRoom.hitlistChoose(String(req.body?.playerId ?? ''), Number(req.body?.idx ?? -1)));
+});
+app.post('/api/stage/hitlist/hint', (req, res) => {
+  res.json(stageRoom.hitlistHint(String(req.body?.playerId ?? '')));
 });
 app.post('/api/stage/hitlist/skip', (req, res) => {
   res.json(stageRoom.hitlistSkip(String(req.body?.playerId ?? '')));
