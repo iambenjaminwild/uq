@@ -1461,17 +1461,16 @@ button.fs-lyric-line.active {
   }
 }
 
-/* ---------- Round 3 calm polish (IMG_6361 feedback) ---------- */
+/* ---------- Round 3 calm polish (IMG_6361 & IMG_6362 feedback) ---------- */
 .fs-player {
-  height: 100dvh;
-  min-height: -webkit-fill-available;
+  inset: 0;
   background: #14101d;
 }
 /* Cover-tinted blur fills edge-to-edge including under the iOS home indicator */
 .fs-bg {
-  inset: -64px;
+  inset: -80px;
   filter: blur(64px) saturate(1.45) brightness(0.56);
-  transform: scale(1.18);
+  transform: scale(1.2);
 }
 .fs-bg-scrim {
   background: linear-gradient(
@@ -1518,7 +1517,17 @@ button.fs-lyric-line.active {
   border-radius: 0;
 }
 
-/* Cover aligned flush to the content column with no faint outer box behind art */
+/* Unclip soft shadow so no faint box appears behind the cover */
+.fs-art-wrap {
+  overflow-x: clip;
+  overflow-y: visible;
+}
+.fs-art {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.44);
+}
+.fs-art.is-playing {
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.48);
+}
 .fs-art.has-cover {
   background: transparent;
 }
@@ -1539,18 +1548,21 @@ button.fs-lyric-line.active {
     padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   }
   .fs-body {
-    gap: 10px;
+    gap: 12px;
   }
   .fs-col-media {
     gap: 10px;
   }
+  /* Always lock song title, artist, Sing button, scrubber, and controls to the exact cover width */
   .fs-col-controls {
     width: 100%;
-    gap: 4px;
+    max-width: var(--fs-art-col, 100%);
+    margin-inline: auto;
+    gap: 6px;
   }
   .fs-ctl-play {
-    width: 64px;
-    height: 64px;
+    width: 62px;
+    height: 62px;
   }
   .fs-art {
     max-width: 100%;
@@ -1572,46 +1584,42 @@ button.fs-lyric-line.active {
   color: #fb7185;
 }
 
-/* Optional subtle single-line synced lyric preview beneath artist */
-.fs-lyric-preview {
-  display: block;
-  width: 100%;
-  margin: 4px 0 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.72);
-  font: 500 0.85rem/1.3 inherit;
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.fs-lyric-preview:hover {
-  color: #fff;
-}
-
-/* Full-width rounded-rectangle Sing button & quiet muted metadata */
+/* Compact, calm rounded-rectangle Sing button with generous breathing room */
 .fs-sing-row {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  margin-top: 2px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+  margin-bottom: 4px;
 }
 .fs-sing-btn {
-  width: 100%;
+  position: relative;
+  width: auto;
   justify-content: center;
-  border-radius: 12px;
-  min-height: 44px;
-  padding: 0 18px;
-  font-size: 0.9375rem;
-  font-weight: 700;
-  box-shadow: 0 6px 18px rgba(124, 58, 237, 0.28);
+  border-radius: 10px;
+  min-height: 36px;
+  padding: 0 16px;
+  background: rgba(139, 92, 246, 0.24);
+  border: 1px solid rgba(167, 139, 250, 0.5);
+  color: #f5f3ff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  box-shadow: none;
+}
+/* Invisible vertical hit padding keeps tap target >= 44px without adding visual height */
+.fs-sing-btn::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+.fs-sing-btn:hover {
+  background: rgba(139, 92, 246, 0.34);
 }
 .fs-meta-line {
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-start;
+  gap: 10px;
   min-height: 20px;
 }
 .fs-q-btn {
@@ -1624,9 +1632,9 @@ button.fs-lyric-line.active {
   color: var(--fs-accent-text);
 }
 
-/* Exact ~16px rhythm before scrubber & tall 44px touch target */
+/* Balanced rhythm before scrubber & tall 44px touch target */
 .fs-progress {
-  margin-top: 12px;
+  margin-top: 10px;
 }
 .fs-scrub-wrap {
   padding: 0;
@@ -1681,13 +1689,13 @@ button.fs-lyric-line.active {
 
 /* Higher-contrast stateful 2-line bottom tool row */
 .fs-foot {
-  padding-top: 6px;
+  padding-top: 4px;
   padding-bottom: 2px;
 }
 .fs-foot-btn {
-  gap: 3px;
-  padding: 6px 4px;
-  min-height: 54px;
+  gap: 2px;
+  padding: 4px;
+  min-height: 48px;
   color: rgba(255, 255, 255, 0.88);
 }
 .fs-foot-lbl {

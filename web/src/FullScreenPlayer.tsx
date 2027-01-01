@@ -148,6 +148,8 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   const touchRef = useRef<{ x: number; y: number; t: number; onArt: boolean; axis: 'x' | 'y' | null } | null>(null);
   const lastTapRef = useRef(0);
   const queueRef = useRef<HTMLDivElement | null>(null);
+  const artWrapRef = useRef<HTMLDivElement | null>(null);
+  const [artBoxPx, setArtBoxPx] = useState<number | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const vocalsRef = useRef<HTMLDivElement | null>(null);
@@ -443,6 +445,23 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
     }
   };
 
+  useEffect(() => {
+    if (tab !== 'artwork') return;
+    const el = artWrapRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        const side = Math.floor(Math.min(r.width, r.height));
+        setArtBoxPx(prev => (prev === side ? prev : side));
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [tab]);
+
   const resolvedOutputLabel = outputLabel || defaultOutputName();
   const vocalsShort = vocalsMode === 'on' ? 'On' : vocalsMode === 'guide' ? 'Guide' : 'Off';
   const practiceSummaryParts = [
@@ -452,11 +471,9 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   ].filter(Boolean) as string[];
   const practiceActive = practiceSummaryParts.length > 0;
   const practiceSub = practiceActive ? practiceSummaryParts[0] : 'Key & EQ';
-  const currentLyric = tab === 'artwork' && lyrics?.length
-    ? (lyrics.find(l => time >= l.t - 0.15 && time <= l.end + 0.6)
-      ?? [...lyrics].reverse().find(l => l.t <= time)
-      ?? null)?.text ?? null
-    : null;
+  const innerStyle = tab === 'artwork' && artBoxPx
+    ? ({ '--fs-art-col': `${artBoxPx}px` } as CSSProperties)
+    : undefined;
 
   return (
     <div
@@ -468,7 +485,7 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
     >
       <div className="fs-bg" aria-hidden="true" style={effCover ? { backgroundImage: `url("${effCover}")` } : undefined} />
       <div className="fs-bg-scrim" aria-hidden="true" />
-      <div className="fs-inner">
+      <div className="fs-inner" style={innerStyle}>
         <header className="fs-head">
           <button type="button" className="fs-icon-btn" onClick={p.onClose} aria-label="Collapse player">
             <i className="bi bi-chevron-down" aria-hidden="true" />
@@ -513,6 +530,7 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
 
             {tab === 'artwork' && (
               <div
+                ref={artWrapRef}
                 id="fs-panel-artwork"
                 role="tabpanel"
                 aria-labelledby="fs-tab-artwork"
@@ -560,16 +578,6 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
                 <button type="button" className="fs-artist-btn" onClick={p.onOpenArtist} aria-label={`Open artist profile for ${song.artist}`}>
                   <span>{song.artist}</span> <i className="bi bi-chevron-right" aria-hidden="true" />
                 </button>
-                {currentLyric && (
-                  <button
-                    type="button"
-                    className="fs-lyric-preview"
-                    onClick={() => { haptic(6); setTab('lyrics'); }}
-                    aria-label={`Open synced lyrics: ${currentLyric}`}
-                  >
-                    {currentLyric}
-                  </button>
-                )}
               </div>
               <button type="button" className={`fs-icon-btn fs-fav-btn${fav ? ' active' : ''}${favPop ? ' is-pop' : ''}`}
                 aria-label={fav ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={fav}
