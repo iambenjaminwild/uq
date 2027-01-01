@@ -28,6 +28,14 @@ The dashboard has four tabs:
   projects*), and filter the list with the search box. Projects keep
   working even without a linked song — the song only supplies audio and
   title metadata.
+- **Project intake API** — `POST /api/studio/projects/intake` accepts either a
+  `multipart/form-data` audio/video upload or JSON (`{ songId }`, `{ txt }`, or
+  `{ blank: true }`) and returns a background job ID (`202`). Poll
+  `GET /api/studio/projects/intake/:jobId` for status (`queued` → `probing` →
+  `extracting` → `analysing` → `done`/`error`), extracted tags/cover, detected
+  BPM and musical key, duplicate library matches, and a content-hash cache flag.
+  Protected by the existing Studio RBAC tokens (`UQ_STUDIO_TOKEN` /
+  `UQ_STUDIO_READONLY_TOKEN`); nothing leaves the machine during intake.
 - **Playlists** — create, rename and delete `.upl` playlists, add songs,
   reorder and remove entries. These are the same playlists the player and
   Stage song pickers see.
