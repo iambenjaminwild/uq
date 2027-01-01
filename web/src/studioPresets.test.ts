@@ -44,3 +44,16 @@ describe('studioPresets', () => {
     });
   });
 });
+
+describe('preset → editor mapping', () => {
+  it('maps snap, workspace and page', async () => {
+    const m = await import('./studioPresets');
+    expect([m.presetSnapUnits('free'), m.presetSnapUnits('beat'), m.presetSnapUnits('half'), m.presetSnapUnits('quarter')]).toEqual([0, 1, 2, 4]);
+    expect(m.presetWorkspace('lyrics-focus')).toBe('focus');
+    expect(m.presetWorkspace('video-monitor')).toBe('monitor');
+    expect(m.presetWorkspace('duet-split')).toBe('editing');
+    expect(m.presetPage('lyrics')).toBe('lyrics');
+    expect(m.presetPage('video')).toBe('video');
+    expect(m.presetPage('roll')).toBe('pitch');
+  });
+});

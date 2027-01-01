@@ -33,6 +33,8 @@ import {
   initLoadState, markStep, waitingOn, takeStudioPrefetch, STUDIO_STEP_ORDER, composeSaveErr,
   classifyLoadError, type StudioLoadErr, type StudioLoadSt, type StudioStepKey, type StudioStepSt,
 } from './studioLoad';
+import { presetPage, presetSnapUnits, presetWorkspace, takePendingPreset, type StudioPresetId } from './studioPresets';
+import { StudioNextSteps } from './StudioNextSteps';
 import './studio.css';
 
 const TERMINAL_STEPS: ReadonlySet<StudioStepSt> = new Set(['done', 'skip', 'err']);
@@ -1564,6 +1566,21 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       case 'monitor': setCfgP({ bin: false, insp: false, preview: 'stage', previewFloat: false }); break;
     }
   };
+  /** New-project preset — applied once, after the chart loads, so the
+   *  editor opens with the chosen view/snap/layout. The user can change all of it. */
+  const [nextSteps, setNextSteps] = useState<StudioPresetId | null>(null);
+  const presetDone = useRef<string | null>(null);
+  useEffect(() => {
+    if (!projectId || !chart || presetDone.current === projectId) return;
+    presetDone.current = projectId;
+    const preset = takePendingPreset(projectId);
+    if (!preset) return;
+    setSnap(presetSnapUnits(preset.snap));
+    applyWorkspace(presetWorkspace(preset.layout));
+    applyPage(presetPage(preset.view));
+    setNextSteps(preset.id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, chart]);
   const activePage = publishPage ? 'publish' : reviewIdx != null ? 'review'
     : cfg.view === 'lyrics' ? 'lyrics'
     : cfg.view === 'table' ? 'timing'
@@ -3644,6 +3661,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         </span>}
         {dirty && !notice && <span className="studio-dirty">unsaved changes</span>}
         {!effSongId && !notice && <span className="muted small" title="Draft project — autosaves here; nothing is in your song library until you Publish">draft — not in library</span>}
+        {nextSteps && projectId && (
+          <div style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 40, width: 'min(340px, calc(100vw - 32px))' }}>
+            <StudioNextSteps projectId={projectId} presetId={nextSteps} onDismiss={() => setNextSteps(null)} />
+          </div>
+        )}
         <div className="studio-head-actions">
           <label className="btn small ghost studio-import">
             <i className="bi bi-box-arrow-in-down" /> Import TXT

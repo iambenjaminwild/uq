@@ -172,3 +172,29 @@ export function checklistProgress(preset: StudioPreset, doneIds: Iterable<string
   const done = preset.checklist.filter(item => doneSet.has(item.id)).length;
   return { done, total, pct: total ? Math.round((done / total) * 100) : 100 };
 }
+
+/** Editor snap units (SnapUnits in studioLogic) for a preset snap grid. */
+export function presetSnapUnits(snap: StudioPresetSnap): 0 | 1 | 2 | 4 {
+  return snap === 'free' ? 0 : snap === 'beat' ? 1 : snap === 'half' ? 2 : 4;
+}
+
+/** Workspace preset id a preset layout maps to in the editor. */
+export function presetWorkspace(layout: StudioPresetLayout): 'editing' | 'focus' | 'monitor' {
+  return layout === 'lyrics-focus' ? 'focus' : layout === 'video-monitor' ? 'monitor' : 'editing';
+}
+
+/** Editor page tab a preset view opens on. */
+export function presetPage(view: StudioPresetView): 'lyrics' | 'pitch' | 'video' {
+  return view === 'lyrics' ? 'lyrics' : view === 'video' ? 'video' : 'pitch';
+}
+
+const appliedKey = (projectId: string) => `uq-studio-preset-applied:${projectId}`;
+/** One-shot: returns the stored preset for a new project exactly once. */
+export function takePendingPreset(projectId: string): StudioPreset | null {
+  try {
+    const id = localStorage.getItem(`uq-studio-preset:${projectId}`);
+    if (!id || localStorage.getItem(appliedKey(projectId))) return null;
+    localStorage.setItem(appliedKey(projectId), '1');
+    return getStudioPreset(id);
+  } catch { return null; }
+}
