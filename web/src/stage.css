@@ -2551,6 +2551,10 @@
   background: rgba(38,10,61,.2); margin: -4px auto 6px; flex-shrink: 0;
 }
 .stage-sheet { overscroll-behavior: contain; touch-action: pan-y; }
+/* Scrollable bottom sheet: children must never compress vertically — overflow
+   scrolls instead. Without this, flex-shrink squashes rows like the avatar
+   strip (its overflow-x:auto zeroes the flex minimum) once content passes 86vh. */
+.stage-sheet > * { flex-shrink: 0; }
 
 /* ---------- Draw-your-avatar studio ---------- */
 .stage-draw-modal {
