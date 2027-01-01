@@ -482,6 +482,9 @@ return v.call(this,u,o);};}});
         fun getInputMics(): String = TvInputBridge.listInputMicsJson(this@MainActivity)
 
         @JavascriptInterface
+        fun getAudioLatencyMs(): Int = TvAudioLatency.getOutputLatencyMs(this@MainActivity)
+
+        @JavascriptInterface
         fun isLowRam(): Boolean = TvPerformance.isLowRamDevice(this@MainActivity)
 
         @JavascriptInterface
