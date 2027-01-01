@@ -281,3 +281,38 @@ export function moveInUpNext(ctx: PlayContext, offset: number, dir: -1 | 1): Pla
   [seq[a], seq[b]] = [seq[b], seq[a]];
   return { ...ctx, seq };
 }
+
+export interface AdvancePlanResult {
+  queue: string[];
+  ctx: PlayContext | null;
+  songId: string | null;
+}
+
+/** Pick the next playable track (manual queue first, then play context).
+ *  Bounded so repeat='all' with zero playable tracks can never infinite-loop,
+ *  and leaves queue/context untouched when `hasLibrary` is false (e.g. reload). */
+export function resolveNextPlayback(
+  queue: string[],
+  ctx: PlayContext | null,
+  isPlayable: (id: string) => boolean,
+  hasLibrary = true,
+): AdvancePlanResult {
+  if (!hasLibrary) return { queue, ctx, songId: null };
+  let q = [...queue];
+  let c = ctx;
+  const maxSteps = q.length + (c ? c.snapshot.length + 1 : 0) + 1;
+  for (let i = 0; i < maxSteps; i++) {
+    if (q.length) {
+      const [id, ...rest] = q;
+      q = rest;
+      if (isPlayable(id)) return { queue: q, ctx: c, songId: id };
+      continue;
+    }
+    if (!c) return { queue: q, ctx: null, songId: null };
+    const r = nextTrack(c);
+    c = r.ctx;
+    if (!r.track) return { queue: q, ctx: c, songId: null };
+    if (isPlayable(r.track.id)) return { queue: q, ctx: c, songId: r.track.id };
+  }
+  return { queue: q, ctx: c, songId: null };
+}

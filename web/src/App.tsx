@@ -17,7 +17,7 @@ const PlaylistsView = lazy(() => import('./PlaylistsView').then(m => ({ default:
 import { UpNextQueue } from './UpNextQueue';
 import { downloadSongAudio, getPinnedSongIds, loadOfflineMeta, loadSmartSettings, recordOfflineRecent, removeSongAudio, runSmartDownloads } from './offlineDownloads';
 import { artistMatches, groupVersions, hasGoldenNotes, versionLabel } from './storeVersions';
-import { createContext, moveInUpNext, nextTrack, peekNext, prevTrack, refreshContext, removeFromUpNext, reshuffle, seekTo, type PlayContext, type PlayOrder, type PlaySource, type TrackRef } from './playContext';
+import { createContext, moveInUpNext, nextTrack, peekNext, prevTrack, refreshContext, removeFromUpNext, reshuffle, resolveNextPlayback, seekTo, type PlayContext, type PlayOrder, type PlaySource, type TrackRef } from './playContext';
 import { StoreRevisionDialog } from './StoreRevisionDialog';
 import { WantDialog } from './WantDialog';
 import { SongEditorModal } from './SongEditorModal';
@@ -420,7 +420,10 @@ export default function App() {
   const [eqPreset, setEqPreset] = useState<EqPreset>('flat');
   const [miniDrag, setMiniDrag] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const miniTouchRef = useRef<{ x: number; y: number; axis: 'x' | 'y' | null } | null>(null);
+  const songsRef = useRef<Song[]>(songs);
+  const transitioningRef = useRef(false);
   useLayoutEffect(() => {
+    songsRef.current = songs;
     continueRef.current = continuePlaying;
     playCtxRef.current = playCtx;
     playQueueRef.current = playQueue;
@@ -436,8 +439,8 @@ export default function App() {
   const startRef = useRef(0);
   const resumeAtRef = useRef<number | null>(null);
   const lastMediaTimeRef = useRef(0);
-  const mediaHandlersRef = useRef<{ prev: () => void; next: () => void; seek: (t: number) => void }>({
-    prev: () => {}, next: () => {}, seek: () => {},
+  const mediaHandlersRef = useRef<{ prev: () => void; next: () => boolean; seek: (t: number) => void }>({
+    prev: () => {}, next: () => false, seek: () => {},
   });
   const PREVIEW_MS = 30000;
 
@@ -451,9 +454,10 @@ export default function App() {
   const reloadAndPlay = (a: HTMLAudioElement, s: Song, atSec: number) => {
     assertPlaybackSession();
     resumeAtRef.current = Math.max(0, atSec);
+    transitioningRef.current = true;
     a.src = mediaUrl(s.id, 'audio');
     a.load();
-    a.play().catch(() => setPreviewPlaying(false));
+    a.play().catch(() => { transitioningRef.current = false; setPreviewPlaying(false); });
   };
 
   const resumeAudio = () => {
@@ -480,6 +484,7 @@ export default function App() {
     if (!a || !s.hasAudio) return;
     recordOfflineRecent(s.id);
     assertPlaybackSession();
+    transitioningRef.current = autoplay;
     previewRef.current = s;
     modeRef.current = mode;
     forceZeroRef.current = fromZero;
@@ -524,7 +529,10 @@ export default function App() {
         if (previewRef.current?.id !== s.id) return;
         const onReady = () => {
           if (previewRef.current?.id !== s.id) return;
-          a.play().catch(() => setPreviewPlaying(false));
+          a.play().catch(() => {
+            transitioningRef.current = false;
+            setPreviewPlaying(false);
+          });
         };
         a.addEventListener('canplay', onReady, { once: true });
       });
@@ -571,20 +579,40 @@ export default function App() {
       if (modeRef.current === 'snippet' && pos * 1000 >= PREVIEW_MS) a.pause();
     });
     a.addEventListener('play', () => setPreviewPlaying(true));
-    a.addEventListener('pause', () => setPreviewPlaying(false));
-    a.addEventListener('ended', () => {
+    a.addEventListener('playing', () => {
+      transitioningRef.current = false;
+      setPreviewPlaying(true);
+    });
+    a.addEventListener('pause', () => {
+      // Ignore synthetic pause emitted by a.load() while transitioning to the
+      // next track so iOS keeps mediaSession.playbackState='playing'.
+      if (transitioningRef.current) return;
       setPreviewPlaying(false);
+    });
+    a.addEventListener('error', () => {
+      transitioningRef.current = false;
+      setPreviewPlaying(false);
+    });
+    a.addEventListener('ended', () => {
       if (sleepChoiceRef.current === 'track') {
+        transitioningRef.current = false;
+        setPreviewPlaying(false);
         sleepChoiceRef.current = null;
         setSleepChoice(null);
         setSleepEndsAt(null);
         return;
       }
-      // continue-playing only fills after a *full* track ends naturally —
-      // snippets and manual stops never advance.
-      if (modeRef.current === 'full' && continueRef.current) advancePlayback();
+      // Advance via mediaHandlersRef (never the mount-time closure) so `songs`
+      // is always current. Auto-advance whenever Continue Playing is enabled OR
+      // the user has an explicit queue / play context (snippets never advance).
+      const hasQueued = playQueueRef.current.length > 0 || playCtxRef.current != null;
+      if (modeRef.current === 'full' && (continueRef.current || hasQueued)) {
+        if (mediaHandlersRef.current.next()) return;
+      }
+      transitioningRef.current = false;
+      setPreviewPlaying(false);
     });
-    return () => { a.pause(); a.remove(); };
+    return () => { transitioningRef.current = false; a.pause(); a.remove(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -626,7 +654,7 @@ export default function App() {
   const togglePlayPause = () => {
     const a = audioRef.current;
     if (!a) return;
-    if (a.paused) resumeAudio(); else a.pause();
+    if (a.paused) resumeAudio(); else { transitioningRef.current = false; a.pause(); }
   };
 
   const seekPlayer = (posSec: number) => {
@@ -647,6 +675,7 @@ export default function App() {
   };
 
   const stopPreview = () => {
+    transitioningRef.current = false;
     const a = audioRef.current;
     if (a) { a.pause(); a.removeAttribute('src'); a.load(); }
     setPreview(null);
@@ -657,34 +686,34 @@ export default function App() {
   // ---- continue-playing helpers ----
 
   const songOf = (id: string | null | undefined): Song | undefined =>
-    id == null ? undefined : songs.find(x => x.id === id && x.hasAudio);
+    id == null ? undefined : songsRef.current.find(x => x.id === id && x.hasAudio);
 
   /** Advance playback: manual queue first, then the autoplay context;
-    skips unplayable/removed tracks instead of stalling on them. Declared as
-    a function so the audio-element mount effect can close over it. */
-  function advancePlayback() {
-    for (;;) {
-      const q = [...playQueueRef.current];
-      if (q.length) {
-        const [id, ...rest] = q;
-        playQueueRef.current = rest;
-        setPlayQueue(rest);
-        const s = songOf(id);
-        if (!s) continue;
-        loadTrack(s, 'full', true);
-        return;
-      }
-      const ctx = playCtxRef.current;
-      if (!ctx) return;
-      const r = nextTrack(ctx);
-      playCtxRef.current = r.ctx;
-      setPlayCtx(r.ctx);
-      if (!r.track) return;
-      const s = songOf(r.track.id);
-      if (s) { loadTrack(s, 'full', true); return; }
-      // removed/unplayable — keep walking
+    skips unplayable/removed tracks without draining state while the library
+    is unloaded or looping forever on repeat='all'. Returns true when a next
+    track starts loading. */
+  function advancePlayback(): boolean {
+    const lib = songsRef.current;
+    const plan = resolveNextPlayback(
+      playQueueRef.current,
+      playCtxRef.current,
+      id => lib.some(x => x.id === id && x.hasAudio),
+      lib.length > 0,
+    );
+    if (plan.queue !== playQueueRef.current) {
+      playQueueRef.current = plan.queue;
+      setPlayQueue(plan.queue);
     }
-  };
+    if (plan.ctx !== playCtxRef.current) {
+      playCtxRef.current = plan.ctx;
+      setPlayCtx(plan.ctx);
+    }
+    const s = songOf(plan.songId);
+    if (!s) return false;
+    const repeatSame = previewRef.current?.id === s.id;
+    loadTrack(s, 'full', true, repeatSame);
+    return true;
+  }
 
   const previousPlayback = () => {
     const ctx = playCtxRef.current;
@@ -1029,7 +1058,7 @@ export default function App() {
       return;
     }
     setH('play', () => resumeAudio());
-    setH('pause', () => audioRef.current?.pause());
+    setH('pause', () => { transitioningRef.current = false; audioRef.current?.pause(); });
     setH('previoustrack', () => mediaHandlersRef.current.prev());
     setH('nexttrack', () => mediaHandlersRef.current.next());
     setH('seekto', d => { if (typeof d.seekTime === 'number') mediaHandlersRef.current.seek(d.seekTime); });

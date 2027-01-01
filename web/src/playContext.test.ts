@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createContext, currentTrack, moveInUpNext, mulberry32, nextTrack, peekNext, prevTrack,
-  refreshContext, removeFromUpNext, reshuffle, skipUnplayable,
+  refreshContext, removeFromUpNext, reshuffle, resolveNextPlayback, skipUnplayable,
   type TrackRef,
 } from './playContext';
 
@@ -195,5 +195,33 @@ describe('playContext engine', () => {
     // out-of-bounds swaps are no-ops
     expect(moveInUpNext(ctx, 0, -1)).toBe(ctx);
     expect(moveInUpNext(ctx, 3, 1)).toBe(ctx);
+  });
+
+  it('resolveNextPlayback preserves queue and context when library is not loaded', () => {
+    const t = tracks(3);
+    const ctx = createContext(src, t, { order: 'sequential', repeat: 'all', startId: 't0' });
+    const res = resolveNextPlayback(['t1', 't2'], ctx, () => false, false);
+    expect(res.songId).toBeNull();
+    expect(res.queue).toEqual(['t1', 't2']);
+    expect(res.ctx).toBe(ctx);
+  });
+
+  it('resolveNextPlayback plays queue first, skips unplayable, and terminates on repeat=all', () => {
+    const t = tracks(3);
+    const ctx = createContext(src, t, { order: 'sequential', repeat: 'all', startId: 't0' });
+    const r1 = resolveNextPlayback(['missing', 't2'], ctx, id => id === 't2', true);
+    expect(r1.songId).toBe('t2');
+    expect(r1.queue).toEqual([]);
+    expect(r1.ctx?.cursor).toBe(0);
+
+    // Zero playable tracks with repeat='all' must terminate cleanly instead of looping forever
+    const r2 = resolveNextPlayback(['missing'], ctx, () => false, true);
+    expect(r2.songId).toBeNull();
+    expect(r2.queue).toEqual([]);
+
+    // Falls through from unplayable queue to playable context track
+    const r3 = resolveNextPlayback(['missing'], ctx, id => id === 't1', true);
+    expect(r3.songId).toBe('t1');
+    expect(r3.ctx?.cursor).toBe(1);
   });
 });
