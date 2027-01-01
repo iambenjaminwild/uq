@@ -388,6 +388,14 @@
         <h3><i class="bi bi-folder2-open"></i> Two-pane Media File Manager</h3>
         <p>Browse audio, video, cover art and background files alongside an inline song inspector right from the Studio dashboard.</p>
       </div>
+      <div class="card">
+        <h3><i class="bi bi-film"></i> Video Timeline &amp; mix</h3>
+        <p>Trim, slip, snap and split video clips right alongside the pitch roll with a compact Split/Delete/Zoom/Fit toolbar and keyboard shortcuts (<code>S</code>, <code>Delete</code>, <code>&larr;</code>/<code>&rarr;</code>, <code>Esc</code>).</p>
+      </div>
+      <div class="card">
+        <h3><i class="bi bi-phone"></i> Condensed Mobile Studio</h3>
+        <p>On phones, Studio switches to a touch-friendly 3-tab review shell (<b>Review</b> / <b>Lyrics</b> / <b>More</b>) with sticky transport controls — with a desktop-editor toggle anytime.</p>
+      </div>
     </div>
     <div class="tablewrap">
       <table>
@@ -396,7 +404,7 @@
         <tr><td><span class="kbd">&uarr;</span> <span class="kbd">&darr;</span></td><td>Shift selection by semitone (<span class="kbd">shift</span> = octave)</td></tr>
         <tr><td><span class="kbd">&larr;</span> <span class="kbd">&rarr;</span></td><td>Nudge by snap step · <span class="kbd">shift</span> = 10&nbsp;ms</td></tr>
         <tr><td><span class="kbd">[</span> <span class="kbd">]</span></td><td>Shorten / lengthen selected notes</td></tr>
-        <tr><td><span class="kbd">S</span></td><td>Split note at playhead</td></tr>
+        <tr><td><span class="kbd">S</span></td><td>Split note or video clip at playhead</td></tr>
         <tr><td><span class="kbd">M</span></td><td>Merge selected notes</td></tr>
         <tr><td><span class="kbd">L</span></td><td>Loop selection / clear loop</td></tr>
         <tr><td><span class="kbd">Del</span></td><td>Delete selection</td></tr>
@@ -421,11 +429,11 @@
       </div>
       <div class="card">
         <h3><i class="bi bi-shield-check"></i> Safe by default</h3>
-        <p>Publishing backs up the original chart file and marks the song's timing reviewed — never silently mutates a chart. Drafts stay local until you hit Publish.</p>
+        <p>Publishing backs up the original chart file and marks the song's timing reviewed — never silently mutates a chart. Optional <code>UQ_STUDIO_TOKEN</code> / viewer-role auth &amp; CSRF guard protect Studio when exposed beyond localhost.</p>
       </div>
     </div>
     <div class="note">
-      <i class="bi bi-journal-code"></i> Related docs: <a href="/docs/guide/stage/">UQ Stage guide</a> · <a href="/docs/">all documentation</a>
+      <i class="bi bi-journal-code"></i> Related docs: <a href="/docs/guide/studio/">UQ Studio guide</a> · <a href="/docs/guide/stage/">UQ Stage guide</a> · <a href="/docs/">all documentation</a>
     </div>
   </div>
 </section>
