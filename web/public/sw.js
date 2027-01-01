@@ -132,7 +132,7 @@ self.addEventListener('fetch', e => {
         return fetch(e.request).then(r => {
           if (r.ok) { c.put(e.request, r.clone()).then(() => trimCovers(c)); }
           return r;
-        });
+        }).catch(() => Response.error());
       }))
     );
     return;
