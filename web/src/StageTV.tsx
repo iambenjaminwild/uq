@@ -1108,9 +1108,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       a.onended = finishClip;
       if (isNewSrc) {
         a.pause();
-        a.src = r.kind === 'intros'
-          ? `/media/audio/${encodeURIComponent(r.songId)}/render?layer=instrumental`
-          : mediaUrl(r.songId, 'audio');
+        // Spoiler-safe: the server resolves which song the current round uses —
+        // the songId never appears in shared state before reveal.
+        a.src = '/api/stage/hitlist/clip/audio';
         let sought = false;
         const go = () => {
           if (!sought && Number.isFinite(a.duration)) {
@@ -1159,7 +1159,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       hlSingRef.current = { key, scorer: null, track: null, posted: false };
       const roundTeams = hl.teams;
       const players = stage?.players ?? [];
-      void api.songChart(r.songId).then(chart => {
+      void fetch('/api/stage/hitlist/clip/chart').then(x => x.json()).then(chart => {
         const cur = hlSingRef.current;
         if (!cur || cur.key !== key) return;
         try {

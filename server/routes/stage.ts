@@ -2,6 +2,11 @@ import { UQ_LIVE_BUMPERS } from '../uqlive.js';
 import type { Song } from '../types.js';
 // Routes extracted from server/index.ts — verbatim move, no functional change.
 import { HITLIST_MIN_SONGS, buildHitListTeams, clipSpec, planRounds } from '../hitlist.js';
+import { resolveMedia, streamFile } from '../media.js';
+import { stemSet } from '../stems.js';
+import { renderAudio } from '../keyshift.js';
+import { decodeUlt } from '../encoding.js';
+import * as importer from '../importer.js';
 import type { StageResultEntry } from '../stage.js';
 import { ALL_AVATAR_FRAMES, ALL_CAREER_BADGES, type AvatarFrameId } from '../stageCareer.js';
 import { state } from '../state.js';
@@ -16,7 +21,7 @@ import QRCode from 'qrcode';
 import type { RouteDeps } from '../index.js';
 
 export function registerStageRoutes(d: RouteDeps): void {
-const { CLOSE_MISS_FILE, ELEVENLABS_VOICES, LAN_JOIN_ENABLED, TONY_VOICE_SETTINGS, TTS_BUNDLE_DIR, TTS_CACHE_DIR, app, broadcastParty, buildTriviaQuestions, config, elevenLabsConfig, elevenLabsTTS, ensureCloseMissClip, evalCollections, getElevenLabsApiKey, host, isLoopback, joinThrottle, library, linkStagePlayer, loadSavedTournament, party, pickStageRandomSongs, pinOk, publicUrl, readTournamentHistory, rebuildBestBySong, spotleClose, stageCareers, stageRoom, ttsInflight, uqlBumperPath, usdxScores } = d;
+const { CLOSE_MISS_FILE, ELEVENLABS_VOICES, UQ_DATA_DIR, probeDurationSec, songUltPath, LAN_JOIN_ENABLED, TONY_VOICE_SETTINGS, TTS_BUNDLE_DIR, TTS_CACHE_DIR, app, broadcastParty, buildTriviaQuestions, config, elevenLabsConfig, elevenLabsTTS, ensureCloseMissClip, evalCollections, getElevenLabsApiKey, host, isLoopback, joinThrottle, library, linkStagePlayer, loadSavedTournament, party, pickStageRandomSongs, pinOk, publicUrl, readTournamentHistory, rebuildBestBySong, spotleClose, stageCareers, stageRoom, ttsInflight, uqlBumperPath, usdxScores } = d;
 
 app.get('/api/stage', (_req, res) => {
   res.json(stageRoom.snapshot());
@@ -497,6 +502,50 @@ app.post('/api/stage/hitlist/next', (_req, res) => {
 app.post('/api/stage/minigame/end', (_req, res) => {
   res.json(stageRoom.endMiniGame());
 });
+// ---- Hit List spoiler-safe clip routes ----
+// The current round's audio/chart resolve server-side by round position only —
+// they can never name a future round, so the answer can't leak before reveal.
+// Shared state strips the songId (see StageRoom.snapshot); these are the TV's
+// only way to play the clip.
+
+app.get('/api/stage/hitlist/clip/audio', async (req, res) => {
+  const target = stageRoom.hitlistClipTarget();
+  if (!target) return res.status(404).json({ error: 'no live Hit List round' });
+  const song = library.song(target.songId);
+  const file = song ? resolveMedia(config.songsDir, song, 'audio') : null;
+  if (!song || !file) return res.status(404).json({ error: 'audio not found' });
+  if (target.kind === 'intros') {
+    // Intros are always instrumental so the lyric can't give it away — same
+    // render path as /media/audio/:id/render?layer=instrumental.
+    const stems = stemSet(UQ_DATA_DIR, song.id, file);
+    const src = stems ? stems.instrumental : file;
+    const out = await renderAudio(UQ_DATA_DIR, song.id, src, { semitones: 0, layer: stems ? 'mix' : 'instrumental' });
+    if (!out) return res.status(503).json({ error: 'ffmpeg unavailable' });
+    return streamFile(req, res, out);
+  }
+  streamFile(req, res, file);
+});
+
+app.get('/api/stage/hitlist/clip/chart', async (req, res) => {
+  const target = stageRoom.hitlistClipTarget();
+  if (!target) return res.status(404).json({ error: 'no live Hit List round' });
+  const ultPath = songUltPath(target.songId);
+  const song = library.song(target.songId);
+  if (!ultPath || !song) return res.status(404).json({ error: 'chart not found' });
+  res.set('Cache-Control', 'no-cache');
+  try {
+    const rawTxt = decodeUlt(fs.readFileSync(ultPath));
+    const audioPath = song.hasAudio && song.audio ? path.join(path.dirname(ultPath), song.audio) : null;
+    const probed = audioPath && fs.existsSync(audioPath) ? await probeDurationSec(audioPath) : null;
+    const durationS = probed ?? (song.lengthMs ? song.lengthMs / 1000 : undefined);
+    const parsed = importer.parseUltToStructured(rawTxt, { durationS });
+    // Meta is stripped — it names the answer. The sing-back scorer only needs pitches.
+    res.json({ meta: {}, phrases: parsed.phrases, bpm: parsed.bpm, gapMs: parsed.gapMs, duet: parsed.duet, duetP1: parsed.duetP1, duetP2: parsed.duetP2 });
+  } catch (e) {
+    res.status(500).json({ error: `chart parse failed: ${(e as Error).message}` });
+  }
+});
+
 app.post('/api/stage/uqlive/:action', (req, res) => {
   const b = req.body ?? {};
   const pid = String(b.playerId ?? '');

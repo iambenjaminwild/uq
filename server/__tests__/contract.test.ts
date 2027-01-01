@@ -255,6 +255,31 @@ describe('hitlist duel + typing + lobby names', () => {
     expect(s3.hitlist!.teams.find(t => t.id === 'team-2')!.score).toBeGreaterThan(0);
   });
 
+  it('snapshot never leaks the answer before reveal (spoiler safety)', () => {
+    const { room, a, b } = mkRoom();
+    room.startHitList({ collectionId: 'c', collectionName: 'C', rounds: mkRounds(), teams: mkTeams(a, b) });
+    const r = room.snapshot().hitlist!.rounds[0];
+    expect(r.songId).toBe('');
+    expect(r.title).toBe('');
+    expect(r.artist).toBe('');
+    // a locked answer is stripped of guesses + correctness until reveal
+    // (a wrong answer here — a correct one would reveal the round immediately)
+    room.hitlistAnswer(a, 'Wrong Guess', 'Nope');
+    const mid = room.snapshot().hitlist!.rounds[0];
+    const ans = mid.answers['team-1'];
+    expect(ans).toBeDefined();
+    expect(ans!.songGuess).toBeUndefined();
+    expect(ans!.song).toBe(false);
+    expect(ans!.points).toBe(0);
+    // internal scoring still ran — after reveal identity + correctness return
+    room.hitlistAnswer(b, 'zzz', 'zzz');
+    const done = room.snapshot().hitlist!.rounds[0];
+    if (done.revealed) {
+      expect(done.songId).toBe('s0');
+      expect(done.title).toBe('Song 0');
+    }
+  });
+
   it('duel skip passes control to the other team', () => {
     const { room, a, b } = mkRoom();
     room.startHitList({ collectionId: 'c', collectionName: 'C', rounds: mkRounds(), teams: mkTeams(a, b) });
@@ -286,18 +311,24 @@ describe('hitlist duel + typing + lobby names', () => {
     // crowd members answer during duel rounds without holding the turn
     const s1 = room.hitlistAnswer(cid, 'Song 0', 'Artist');
     const r1 = s1.hitlist!.rounds[0];
-    expect(r1.crowdGuesses?.[cid]?.song).toBe(true);
+    // spoiler safety: pre-reveal the guess + correctness are stripped from shared
+    // state — the entry exists (lock UI) but carries nothing copyable
+    expect(r1.crowdGuesses?.[cid]).toBeDefined();
+    expect(r1.crowdGuesses?.[cid]?.song).toBe(false);
+    expect(r1.crowdGuesses?.[cid]?.songGuess).toBeUndefined();
     expect(r1.answers[cid]).toBeUndefined();
     expect(s1.hitlist!.teams.every(t => t.score === 0)).toBe(true);
     // a second guess doesn't overwrite the first
     room.hitlistAnswer(cid, 'Other', 'X');
-    expect(room.snapshot().hitlist!.rounds[0].crowdGuesses?.[cid]?.songGuess).toBe('Song 0');
     // players with no seat can't crowd-guess
     room.hitlistAnswer('ghost', 'Song 0', 'Artist');
     expect(room.snapshot().hitlist!.rounds[0].crowdGuesses?.['ghost']).toBeUndefined();
-    // reveal tallies the crowd
+    // reveal tallies the crowd — and correctness becomes visible
     room.revealHitList();
-    expect(room.snapshot().hitlist!.crowd).toEqual({ hits: 1, plays: 1 });
+    const rev = room.snapshot().hitlist!;
+    expect(rev.crowd).toEqual({ hits: 1, plays: 1 });
+    expect(rev.rounds[0].crowdGuesses?.[cid]?.song).toBe(true);
+    expect(rev.rounds[0].crowdGuesses?.[cid]?.songGuess).toBe('Song 0');
   });
 
   it('lobby renames carry through snapshot; member or VIP only', () => {
@@ -328,9 +359,10 @@ describe('hitlist duel + typing + lobby names', () => {
     expect(r0.endsAt).toBe(r0.startedAt + 12_000 + 20_000);
     // report before the sing window opens is ignored
     expect(room.hitlistSingReport({ 'team-1': 90 }).hitlist!.rounds[0].singScores).toBeUndefined();
-    // typed guesses still score normally during a sing round
+    // typed guesses still score normally during a sing round — but pre-reveal the
+    // snapshot hides correctness (spoiler safety); scoring is verified post-reveal below
     room.hitlistAnswer(a, 'Song 0', 'Artist');
-    expect(room.snapshot().hitlist!.rounds[0].answers['team-1'].points).toBe(1000);
+    expect(room.snapshot().hitlist!.rounds[0].answers['team-1']).toBeDefined();
     // both teams answering does NOT early-reveal — the sing window still runs
     room.hitlistAnswer(b, 'zzz', 'zzz');
     expect(room.snapshot().hitlist!.rounds[0].revealed).toBe(false);
@@ -341,17 +373,19 @@ describe('hitlist duel + typing + lobby names', () => {
       const s = room.hitlistSingReport({ 'team-1': 83.44, 'team-2': 41 });
       const r = s.hitlist!.rounds[0];
       expect(r.singScores).toEqual({ 'team-1': 83.4, 'team-2': 41 });
-      // team-1 already had 1000 typed pts → +83.4% of 600 bonus
-      const a1 = r.answers['team-1'];
-      expect(a1.singBonus).toBe(500);
-      expect(a1.points).toBe(1500);
-      // team-2 had no answer — a bonus-only row is created
-      const b1 = r.answers['team-2'];
-      expect(b1.singBonus).toBe(246);
-      expect(b1.points).toBe(246);
+      // pre-reveal the answer rows are correctness-stripped (spoiler safety) —
+      // scoring itself is verified on the revealed round below
       const hl = s.hitlist!;
       expect(hl.teams.find(x => x.id === 'team-1')!.score).toBe(1500);
       expect(hl.teams.find(x => x.id === 'team-2')!.score).toBe(246);
+      room.revealHitList();
+      const rv = room.snapshot().hitlist!.rounds[0];
+      // team-1 already had 1000 typed pts → +83.4% of 600 bonus
+      expect(rv.answers['team-1'].singBonus).toBe(500);
+      expect(rv.answers['team-1'].points).toBe(1500);
+      // team-2 had no answer — a bonus-only row is created
+      expect(rv.answers['team-2'].singBonus).toBe(246);
+      expect(rv.answers['team-2'].points).toBe(246);
       // a second report is ignored (idempotent per round)
       room.hitlistSingReport({ 'team-1': 10, 'team-2': 10 });
       expect(room.snapshot().hitlist!.rounds[0].singScores).toEqual({ 'team-1': 83.4, 'team-2': 41 });
