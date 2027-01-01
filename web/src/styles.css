@@ -12641,3 +12641,20 @@ html.obs-mode, html.obs-mode body, html.obs-mode #root {
 
 .autoplay-pill { display: inline-flex; align-items: center; gap: 10px; }
 .autoplay-pill .icon-btn { flex-shrink: 0; }
+
+/* Opt-in Cast Lite Mode (wireless mirroring smoothness; off by default) */
+html.cast-lite .stage-tv-root,
+html.cast-lite .stage-tv-root *,
+html.cast-lite .fs-bg,
+html.cast-lite .modal-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.cast-lite .stage-tv-root * {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+html.cast-lite .fs-bg {
+  filter: blur(18px) brightness(0.36);
+}
