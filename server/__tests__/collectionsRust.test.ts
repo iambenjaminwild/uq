@@ -6,9 +6,11 @@ import {
   evalCollectionWithFallback,
   hasIndexedSupport,
   loadRustCollections,
+  removeIndexedSong,
   rustCollectionsEnabled,
   rustCollectionsStats,
   syncLibraryIndex,
+  upsertIndexedSong,
 } from '../collectionsRust.js';
 import type { Collection, CollectionCtx } from '../collections.js';
 
@@ -115,5 +117,69 @@ describe('collectionsRust (UQ_RUST_COLLECTIONS spike)', () => {
     expect(rustCollectionsStats().indexedReady).toBe(false);
     const afterClear = evalCollectionIndexedWithFallback(COL, CTX);
     expect(afterClear.engine).toBe('rust');
+  });
+
+  it('supports incremental upsertIndexedSong and removeIndexedSong with graceful fallback', () => {
+    process.env.UQ_RUST_COLLECTIONS = '1';
+    const upsertLibrarySong = vi.fn(() => 2);
+    const removeLibrarySong = vi.fn(() => true);
+
+    // Before index is synced, helpers return false without calling WASM
+    _setRustCollectionsModuleForTest({
+      default: async () => undefined,
+      evalCollection: vi.fn(() => ({ ids: ['1'] })),
+      loadLibraryIndex: vi.fn(() => 1),
+      evalIndexed: vi.fn(() => ({ ids: ['1'] })),
+      upsertLibrarySong,
+      removeLibrarySong,
+    });
+    expect(upsertIndexedSong(CTX.songs[0])).toBe(false);
+    expect(removeIndexedSong('1')).toBe(false);
+    expect(upsertLibrarySong).not.toHaveBeenCalled();
+
+    expect(syncLibraryIndex(CTX).ok).toBe(true);
+    expect(upsertIndexedSong(CTX.songs[0], 4, 0, 9500, 1_800_000_000_000)).toBe(true);
+    expect(upsertLibrarySong).toHaveBeenCalledTimes(1);
+    expect(rustCollectionsStats().indexedCount).toBe(2);
+
+    expect(removeIndexedSong('1')).toBe(true);
+    expect(removeLibrarySong).toHaveBeenCalledWith('1');
+    expect(rustCollectionsStats().indexedCount).toBe(1);
+
+    // Error fallback returns false cleanly
+    upsertLibrarySong.mockImplementationOnce(() => { throw new Error('upsert boom'); });
+    removeLibrarySong.mockImplementationOnce(() => { throw new Error('remove boom'); });
+    expect(upsertIndexedSong(CTX.songs[0])).toBe(false);
+    expect(removeIndexedSong('1')).toBe(false);
+  });
+
+  it('updates resident prebuilt WASM LibraryIndex incrementally', async () => {
+    process.env.UQ_RUST_COLLECTIONS = '1';
+    const mod = await loadRustCollections();
+    expect(mod).not.toBeNull();
+    expect(typeof mod?.upsertLibrarySong).toBe('function');
+    expect(typeof mod?.removeLibrarySong).toBe('function');
+
+    expect(syncLibraryIndex(CTX).ok).toBe(true);
+    const song70s2 = {
+      ...CTX.songs[0],
+      id: '2',
+      artist: 'ABBA',
+      title: 'Dancing Queen',
+      year: '1976',
+    } as CollectionCtx['songs'][number];
+    expect(upsertIndexedSong(song70s2, 1, 0, 8800, CTX.now)).toBe(true);
+    expect(rustCollectionsStats().indexedCount).toBe(2);
+    expect([...evalCollectionIndexedWithFallback(COL, CTX).ids].sort()).toEqual(['1', '2']);
+
+    // Edit song 2 out of 1970s
+    expect(upsertIndexedSong({ ...song70s2, year: '1984' }, 1, 0, 8800, CTX.now)).toBe(true);
+    expect([...evalCollectionIndexedWithFallback(COL, CTX).ids]).toEqual(['1']);
+
+    // Remove song 1 and verify missing id returns false
+    expect(removeIndexedSong('1')).toBe(true);
+    expect(removeIndexedSong('does-not-exist')).toBe(false);
+    expect(rustCollectionsStats().indexedCount).toBe(1);
+    expect([...evalCollectionIndexedWithFallback(COL, CTX).ids]).toEqual([]);
   });
 });

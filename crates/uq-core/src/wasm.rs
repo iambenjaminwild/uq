@@ -102,6 +102,37 @@ pub fn eval_indexed_js(col: JsValue) -> Result<JsValue, JsValue> {
     })
 }
 
+#[wasm_bindgen(js_name = upsertLibrarySong)]
+pub fn upsert_library_song_js(
+    song: JsValue,
+    plays: f64,
+    last_sung_at: f64,
+    best_score: f64,
+    now: Option<f64>,
+) -> Result<usize, JsValue> {
+    let s: crate::types::CollectionSong =
+        serde_wasm_bindgen::from_value(song).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    LIB_INDEX.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let idx = guard
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("LibraryIndex not loaded"))?;
+        let ts = now.unwrap_or_else(|| idx.current_now());
+        Ok(idx.upsert_song(&s, plays, last_sung_at, best_score, ts))
+    })
+}
+
+#[wasm_bindgen(js_name = removeLibrarySong)]
+pub fn remove_library_song_js(id: &str) -> Result<bool, JsValue> {
+    LIB_INDEX.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let idx = guard
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("LibraryIndex not loaded"))?;
+        Ok(idx.remove_song(id))
+    })
+}
+
 #[wasm_bindgen(js_name = clearLibraryIndex)]
 pub fn clear_library_index_js() {
     LIB_INDEX.with(|cell| {

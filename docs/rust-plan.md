@@ -2,7 +2,7 @@
 
 Date: 2026-12-31  
 Runtime: Node `v22.23.5` (Linux x64)  
-WASM bundle: `web/public/wasm/uq_core_bg.wasm` — **1,085.2 KB raw / 439.2 KB gzipped** (`446 KB gz` with JS glue; budget: 520 KB gz)  
+WASM bundle: `web/public/wasm/uq_core_bg.wasm` — **1,092.0 KB raw / 441.8 KB gzipped** (`446 KB gz` with JS glue; budget: 520 KB gz)  
 WASM init time: **51.64 ms** (`41.0 ms` in `server/collectionsRust.ts`, `indexed: true`)  
 Harness: [`scripts/bench-uqcore.ts`](../scripts/bench-uqcore.ts) (`npx tsx scripts/bench-uqcore.ts`)
 
@@ -45,16 +45,29 @@ WASM init: **43.55 ms** (`1,085.2 KB` raw / `439.2 KB gz`). One-time `loadLibrar
 
 Stateless non-indexed ops at 50k songs remain faster in TS (`parseUlt` 3.44×, `normGuess` 4.71×, `matchTitle` 3.26×, `matchArtist` 3.42×, `scoreAnswer` 2.16×).
 
+## 1d. Incremental `LibraryIndex` Updates (PR 9, 20k & 50k songs)
+
+After adding slot reuse (`Vec<Option<SongMeta>>`, `id_to_slot`, `free_slots`), `upsert_song` / `remove_song`, and an O(1) tail-append fast path in `insert_sorted`, single-song mutations avoid full `loadLibraryIndex` rebuilds across scans (`100` sequential ops averaged per call, rebuilt WASM `1,092.0 KB raw / 441.8 KB gz`):
+
+| Library Size | Full Rebuild (`loadLibraryIndex`) | `upsertLibrarySong` (edit) | `removeLibrarySong` | `upsertLibrarySong` (re-insert) | Speedup vs Rebuild (edit) |
+|---:|---:|---:|---:|---:|---:|
+| 20,000 songs | 738.75 ms | **0.049 ms** | **0.012 ms** | **0.034 ms** | **~15,077×** |
+| 50,000 songs | 2,331.66 ms | **0.068 ms** | **0.019 ms** | **0.048 ms** | **~34,289×** |
+
+End-to-end `scripts/bench-uqcore.ts` indexed query parity remains exact (`match`) on all 4 benchmarks:
+- **20,000 songs** (build `617.18 ms`): `auto` `1.03 ms` (**15.05×**), `pack` `1.19 ms` (**45.50×**), `manual` `0.37 ms` (**12.18×**), `any-idx` `2.89 ms` (**6.43×**).
+- **50,000 songs** (build `1,569.64 ms`): `auto` `2.35 ms` (**16.08×**), `pack` `1.16 ms` (**118.79×**), `manual` `0.37 ms` (**39.44×**), `any-idx` `8.25 ms` (**5.05×**).
+
 ## 2. Final Decision — Keep Rust/WASM Opt-In (`NO-GO` for Default Flip)
 
 **Final Decision (2026-12-31): Keep TypeScript as the default; keep `?core=wasm` and `UQ_RUST_COLLECTIONS=1` as opt-in flags.**
 
 Why:
 1. **Parity is proven:** `300 identical, 0 differ` on `scripts/uqcore-diff.ts` plus exact ID-set parity across all 4 `LibraryIndex` bench collections at both 20k and 50k songs.
-2. **Real-world break-even favours TS for typical libraries:** At 20k–50k songs, the resident WASM `LibraryIndex` is **5.25×–113.41× faster per collection evaluation** (`0.40–7.90 ms`), **but** paying the one-time `loadLibraryIndex` serialization/build cost (`491 ms` at 20k / `1,272 ms` at 50k) only breaks even after **~10+ `pack` collections or ~33+ `auto` collections** per library scan. Typical home libraries (1k–10k songs) finish faster in pure TypeScript with zero init cost.
+2. **Real-world break-even favours TS for typical libraries:** At 20k–50k songs, the resident WASM `LibraryIndex` is **5.05×–118.79× faster per collection evaluation** (`0.37–8.25 ms`), **but** paying the one-time `loadLibraryIndex` serialization/build cost (`617 ms` at 20k / `1,570 ms` at 50k) only breaks even after **~10+ `pack` collections or ~40+ `auto` collections** on the initial scan (subsequent single-song edits now cost only `0.012–0.068 ms`). Typical home libraries (1k–10k songs) finish faster in pure TypeScript with zero init cost.
 3. **Stateless operations stay faster in V8:** `parseUlt` (`3.44–4.35×` slower in WASM) and Hit List string matching (`2.16–4.71×` slower) lose to V8 due to JS↔WASM marshalling overhead.
-4. **Bundle budget:** `uq_core_bg.wasm` is **`439.2 KB gz`** (`446 KB gz` with glue) — under the `520 KB gz` cap, yet still above the `<350 KB gz` ideal bar for unconditional loading on every client.
-5. **Revisit trigger:** Re-open default-flip consideration only if we move the server index to `napi-rs` (removing JSON/serde boundary cost on `loadLibraryIndex`) or maintain an incrementally updated index across scans for 50k+ libraries.
+4. **Bundle budget:** `uq_core_bg.wasm` is **`441.8 KB gz`** (`446 KB gz` with glue) — under the `520 KB gz` cap, yet still above the `<350 KB gz` ideal bar for unconditional loading on every client.
+5. **Revisit trigger:** Default-flip consideration now only hinges on moving the server index to `napi-rs` (removing JSON/serde boundary cost on initial `loadLibraryIndex`) and wiring incremental `upsertIndexedSong` / `removeIndexedSong` into live library watchers for 50k+ libraries.
 
 ## 3. Server-Side Recommendation
 
@@ -70,3 +83,4 @@ Why:
 - ✅ **PR 6 (Clippy + `LibraryIndex`, #425):** Fixed all 13 `cargo clippy` warnings (`-D warnings` clean) and added stateful `LibraryIndex` (`loadLibraryIndex`, `evalIndexed`, `clearLibraryIndex`).
 - ✅ **PR 7 (Inverted `LibraryIndex` + Server Hook, #480):** Precomputed `SongMeta`, `CompiledRule`, inverted posting lists (**0.12–0.57 ms** native per eval on 20k songs), `evalCollectionIndexed` diff checks (`300 identical, 0 differ`), `benchCollections` CLI op, and `syncLibraryIndex`/`evalCollectionIndexedWithFallback` in `server/collectionsRust.ts`.
 - ✅ **PR 8 (Rebuild WASM + 50k bench + final decision, #483):** Rebuilt `web/public/wasm/*` (`439.2 KB gz` / `446 KB gz` with glue, `indexed: true`), benchmarked 20k (**6.76×–45.09×**) and 50k (**5.25×–113.41×**), and finalized the decision: **keep TS default, keep Rust/WASM opt-in**.
+- ✅ **PR 9 (Incremental `LibraryIndex` Updates):** Added slot reuse (`Vec<Option<SongMeta>>`, `free_slots`), `upsert_song` / `remove_song` (`upsertLibrarySong` / `removeLibrarySong` WASM exports), O(1) tail-append `insert_sorted` fast path, `upsertIndexedSong` / `removeIndexedSong` Node helpers (`server/collectionsRust.ts`), unit + real-WASM tests (`5/5` pass), rebuilt WASM (`441.8 KB gz` / `446 KB gz` with glue), and verified `300 identical, 0 differ` (`0.012–0.068 ms` per incremental mutation at 20k–50k songs). Default remains TS; Rust/WASM remains opt-in.

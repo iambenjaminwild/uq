@@ -25,9 +25,13 @@ export function normText(s: string): string;
 
 export function parseUlt(txt: string, duration_s?: number | null): any;
 
+export function removeLibrarySong(id: string): boolean;
+
 export function scoreAnswer(song_guess: string, artist_guess: string, title: string, artist: string): any;
 
 export function singPoints(accuracy_pct: number, max: number): bigint;
+
+export function upsertLibrarySong(song: any, plays: number, last_sung_at: number, best_score: number, now?: number | null): number;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -45,8 +49,10 @@ export interface InitOutput {
     readonly normGuess: (a: number, b: number, c: number) => void;
     readonly normText: (a: number, b: number, c: number) => void;
     readonly parseUlt: (a: number, b: number, c: number, d: number) => any;
+    readonly removeLibrarySong: (a: number, b: number, c: number) => void;
     readonly scoreAnswer: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => any;
     readonly singPoints: (a: number, b: number) => bigint;
+    readonly upsertLibrarySong: (a: number, b: any, c: number, d: number, e: number, f: number, g: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
