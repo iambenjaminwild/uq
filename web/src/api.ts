@@ -994,6 +994,25 @@ export const api = {
   /** Unified jobs tray — renders + stems + auto-chart + section-loudness. */
   studioJobs: () => req<{ jobs: StudioJob[] }>('GET', '/api/studio/jobs'),
   studioJobCancel: (id: string) => req<{ ok: boolean }>('POST', '/api/studio/jobs/cancel', { id }),
+  studioStartIntakeJson: (body: { mode?: string; songId?: string; blank?: boolean; txt?: string; name?: string }) =>
+    req<{ ok: boolean; job: import('./studioIntakeLogic').IntakeJob }>('POST', '/api/studio/projects/intake', body),
+  studioGetIntakeJob: (jobId: string) =>
+    req<{ job: import('./studioIntakeLogic').IntakeJob }>('GET', `/api/studio/projects/intake/${encodeURIComponent(jobId)}`),
+  studioStartIntakeFile: async (file: File): Promise<{ ok: boolean; job: import('./studioIntakeLogic').IntakeJob }> => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const headers: Record<string, string> = {};
+    const pin = localStorage.getItem('uq-host-pin');
+    if (pin) headers['x-uq-pin'] = pin;
+    const player = playerId();
+    if (player) headers['x-uq-player'] = player;
+    const res = await fetch('/api/studio/projects/intake', { method: 'POST', headers, body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error((data as { error?: string }).error || `Intake failed (${res.status})`);
+    }
+    return data as { ok: boolean; job: import('./studioIntakeLogic').IntakeJob };
+  },
   importStudioProject: async (file: File): Promise<{ ok: boolean; id: string; songId: string | null; warnings?: { file: string; reason: string }[] }> => {
     const headers: Record<string, string> = { 'content-type': 'application/octet-stream' };
     const pin = localStorage.getItem('uq-host-pin');
