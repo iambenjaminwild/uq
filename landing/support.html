@@ -245,6 +245,7 @@
   }
 </style>
 <script src="theme.js"></script>
+<script src="feedback.js" defer></script>
 <script defer src="kinetic.js?v=2"></script>
 <script>
   document.addEventListener('DOMContentLoaded', () => {
@@ -474,11 +475,11 @@
     <div class="report">
       <div>
         <h3><i class="bi bi-clipboard2-pulse"></i> Reporting a bug that sticks</h3>
-        <p>Grab <strong>Copy diagnostics</strong> (app menu · TV overflow menu · controller footer), then open a GitHub issue — the bundle carries version, room state and recent events. Screenshots of the TV + phone help a lot.</p>
+        <p>Grab <strong>Copy diagnostics</strong> (app menu · TV overflow menu · controller footer), then send a report — no GitHub account needed. The bundle carries version, room state and recent events. Screenshots of the TV + phone help a lot.</p>
       </div>
       <div class="dl-btns">
-        <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/issues/new"><i class="bi bi-bug"></i>Open an issue</a>
-        <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/discussions"><i class="bi bi-chat-dots"></i>Discussions</a>
+        <button type="button" class="btn btn-primary" data-feedback-open="bug"><i class="bi bi-bug"></i>Report a bug</button>
+        <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/issues/new"><i class="bi bi-github"></i>GitHub issue</a>
       </div>
     </div>
 

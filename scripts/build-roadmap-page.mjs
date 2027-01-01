@@ -355,6 +355,7 @@ const html = `<!DOCTYPE html>
   }
 </style>
 <script src="theme.js"></script>
+<script src="feedback.js" defer></script>
 </head>
 <body>
 ${readFileSync(join(ROOT, 'landing', '_partials', 'nav.html'), 'utf8').trim()}
@@ -374,8 +375,9 @@ ${readFileSync(join(ROOT, 'landing', '_partials', 'drawer.html'), 'utf8').trim()
       <span class="stat"><b>${open + done}</b> total</span>
     </div>
     <div class="hero-cta">
-      <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/issues/new?labels=enhancement"><i class="bi bi-lightbulb"></i>Request a feature</a>
-      <a class="btn" href="https://github.com/iambenjaminwild/uq/issues/new?labels=bug"><i class="bi bi-bug"></i>Report an issue</a>
+      <button type="button" class="btn btn-primary" data-feedback-open="feature"><i class="bi bi-lightbulb"></i>Request a feature</button>
+      <button type="button" class="btn" data-feedback-open="bug"><i class="bi bi-bug"></i>Report a bug</button>
+      <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/issues/new"><i class="bi bi-github"></i>GitHub issue</a>
     </div>
     <p class="gen">Generated ${today} from
       <a href="https://github.com/iambenjaminwild/uq/blob/main/ROADMAP.md">ROADMAP.md</a> — no second source of truth.
