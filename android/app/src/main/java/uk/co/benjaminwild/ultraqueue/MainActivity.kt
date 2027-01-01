@@ -123,8 +123,23 @@ return v.call(this,u,o);};}});
         super.onCreate(savedInstanceState)
         // Prevent screen sleep/dim while UltraQueue or UQ Stage is open
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val paired = TvFlavorHooks.handlePairingIntent(this, intent)
+        if (paired != null) {
+            serverUrl = paired.substringBefore("/#")
+            showWeb(paired)
+            return
+        }
         val url = serverUrl
         if (url.isNullOrBlank()) showSetup(canCancel = false) else showWeb(url)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        val paired = TvFlavorHooks.handlePairingIntent(this, intent)
+        if (paired != null) {
+            serverUrl = paired.substringBefore("/#")
+            showWeb(paired)
+        }
     }
 
     /** Normalise whatever the user typed into an absolute http(s) base URL. */
@@ -257,10 +272,48 @@ return v.call(this,u,o);};}});
         }
 
         val connect = {
-            normUrl(input.text.toString())?.let { serverUrl = it; showWeb(it) }
+            normUrl(input.text.toString())?.let {
+                serverUrl = it
+                TvFlavorHooks.rememberServer(this, it)
+                showWeb(it)
+            }
         }
         go.setOnClickListener { connect() }
         input.setOnEditorActionListener { _, _, _ -> connect(); true }
+
+        val hostList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (10 * d).toInt() }
+        }
+
+        fun renderHosts(urls: List<String>) {
+            hostList.removeAllViews()
+            if (urls.size <= 1) return
+            for (u in urls) {
+                val btn = Button(this).apply {
+                    text = u
+                    background = focusRingBg(Color.parseColor("#1a1526"), Color.parseColor("#4a3d68"), Color.parseColor("#241b35"))
+                    setTextColor(Color.parseColor("#e5ddf8"))
+                    isAllCaps = false
+                    isFocusable = true
+                    textSize = 14f
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        (44 * d).toInt(),
+                    ).apply { topMargin = (6 * d).toInt() }
+                    setOnClickListener {
+                        input.setText(u)
+                        serverUrl = u
+                        TvFlavorHooks.rememberServer(this@MainActivity, u)
+                        showWeb(u)
+                    }
+                }
+                hostList.addView(btn)
+            }
+        }
 
         var scanning = false
         scan.setOnClickListener {
@@ -268,17 +321,37 @@ return v.call(this,u,o);};}});
             scanning = true
             scan.isEnabled = false
             scan.text = "Scanning Wi-Fi…"
-            scanForServer { found ->
-                scanning = false
-                scan.isEnabled = true
-                scan.text = "Find my server on Wi-Fi"
-                if (found != null) {
-                    input.setText(found)
-                    serverUrl = found
-                    showWeb(found)
-                } else {
-                    hint.text = "No UltraQueue server found on this Wi-Fi — check it's running and enter its address above"
-                    hint.setTextColor(Color.parseColor("#ff8fa3"))
+            TvFlavorHooks.discoverHosts(this) { mdnsUrls ->
+                if (mdnsUrls.isNotEmpty()) {
+                    scanning = false
+                    scan.isEnabled = true
+                    scan.text = "Find my server on Wi-Fi"
+                    renderHosts(mdnsUrls)
+                    if (mdnsUrls.size == 1) {
+                        val found = mdnsUrls.first()
+                        input.setText(found)
+                        serverUrl = found
+                        TvFlavorHooks.rememberServer(this, found)
+                        showWeb(found)
+                    } else {
+                        hint.text = "Select your UltraQueue server below:"
+                        hint.setTextColor(Color.parseColor("#a99ecb"))
+                    }
+                    return@discoverHosts
+                }
+                scanForServer { found ->
+                    scanning = false
+                    scan.isEnabled = true
+                    scan.text = "Find my server on Wi-Fi"
+                    if (found != null) {
+                        input.setText(found)
+                        serverUrl = found
+                        TvFlavorHooks.rememberServer(this, found)
+                        showWeb(found)
+                    } else {
+                        hint.text = "No UltraQueue server found on this Wi-Fi — check it's running and enter its address above"
+                        hint.setTextColor(Color.parseColor("#ff8fa3"))
+                    }
                 }
             }
         }
@@ -298,9 +371,26 @@ return v.call(this,u,o);};}});
         layout.addView(mark)
         layout.addView(caption)
         layout.addView(hint)
+        if (errorNote != null && !serverUrl.isNullOrBlank()) {
+            val retry = Button(this).apply {
+                text = "Retry last server"
+                background = focusRingBg(Color.parseColor("#7c3aed"), Color.TRANSPARENT, Color.parseColor("#8b5cf6"))
+                setTextColor(Color.WHITE)
+                isAllCaps = false
+                isFocusable = true
+                textSize = 15f
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    (46 * d).toInt(),
+                ).apply { bottomMargin = (10 * d).toInt() }
+                setOnClickListener { serverUrl?.let { showWeb(it) } }
+            }
+            layout.addView(retry)
+        }
         layout.addView(input)
         layout.addView(go)
         layout.addView(scan)
+        layout.addView(hostList)
         layout.addView(foot)
 
         if (canCancel && !serverUrl.isNullOrBlank()) {
