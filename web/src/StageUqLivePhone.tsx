@@ -26,6 +26,8 @@ export function StageUqLivePhone({ stage, me, myId }: { stage: StageState; me: S
   const [err, setErr] = useState('');
   const [swipePct, setSwipePct] = useState(0);
   const [friendPick, setFriendPick] = useState(false);
+  const [endArmed, setEndArmed] = useState(false);
+  const endArmTimer = useRef(0);
   const touchRef = useRef<{ y: number; t: number } | null>(null);
 
   const act = async (action: string, body: Record<string, unknown> = {}) => {
@@ -102,11 +104,17 @@ export function StageUqLivePhone({ stage, me, myId }: { stage: StageState; me: S
           </button>
           <button
             type="button"
-            className="uqlive-host-btn"
-            title="End show"
-            onClick={() => void act('end')}
+            className={`uqlive-host-btn${endArmed ? ' armed' : ''}`}
+            title={endArmed ? 'Tap again to end the show' : 'End show'}
+            onClick={() => {
+              if (endArmed) { setEndArmed(false); void act('end'); return; }
+              setEndArmed(true);
+              buzz(30);
+              window.clearTimeout(endArmTimer.current);
+              endArmTimer.current = window.setTimeout(() => setEndArmed(false), 3500);
+            }}
           >
-            <i className="bi bi-box-arrow-right" />
+            <i className={`bi ${endArmed ? 'bi-exclamation-triangle-fill' : 'bi-box-arrow-right'}`} />
           </button>
         </span>
       )}

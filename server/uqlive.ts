@@ -264,8 +264,10 @@ export class UqLiveDirector {
     this.room.state.phase = 'uqlive';
     this.room.state.mode = 'uqlive';
     this.event('📺 Welcome to UQ LIVE! Here are tonight\'s contestants…', 'gold', 'welcome');
-    this.after(9000, () => { this.toScene('podiums'); this.event('🎬 And here they are — tonight\'s contestants!', 'neutral', 'podiums'); this.room.emit(); });
-    this.after(13500, () => this.armNextTurn());
+    // Pacing matches the bundled bumper clips: show-open is 8s, contestants 6s —
+    // arming the wheel before the contestants clip finishes would cut it off.
+    this.after(8500, () => { this.toScene('podiums'); this.event('🎬 And here they are — tonight\'s contestants!', 'neutral', 'podiums'); this.room.emit(); });
+    this.after(15000, () => this.armNextTurn());
     this.room.emit();
     return { ok: true };
   }
@@ -341,7 +343,10 @@ export class UqLiveDirector {
     this.state.scene = 'wheel';
     this.room.state.phase = 'uqlive';
     this.room.state.activeMiniGame = null;
-    this.event(`🎯 ${spinner.name}, step up — it's YOUR spin!`, 'neutral', 'spin-armed', { name: spinner.name });
+    // The cinematic wheel-approach bumper keys off 'spin-armed' — only the
+    // first turn gets it; a 4s clip before all 8-12 spins would swamp the show.
+    const firstArm = this.state.spinsLeft === this.state.spinsTotal;
+    this.event(`🎯 ${spinner.name}, step up — it's YOUR spin!`, 'neutral', firstArm ? 'spin-armed' : 'spin-armed-next', { name: spinner.name });
     this.room.emit();
     // Phone-less contestants spin for themselves after a beat of show-floor drama
     if (UqLiveDirector.isAuto(spinner.playerId)) {

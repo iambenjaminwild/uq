@@ -23,6 +23,22 @@ export default function BumperScreen({ src, onDone }: { src: string; onDone: () 
 
   useEffect(() => { if (failed) onDone(); }, [failed, onDone]);
 
+  // Cover-fit: the panel is near-square but clips are 16:9 — crop the sides
+  // via texture repeat/offset rather than stretching the picture.
+  useEffect(() => {
+    if (!texture || !video || !video.videoWidth) return;
+    const planeAspect = 6.36 / 6.72;
+    const vidAspect = video.videoWidth / video.videoHeight;
+    if (vidAspect > planeAspect) {
+      texture.repeat.set(planeAspect / vidAspect, 1);
+      texture.offset.set((1 - planeAspect / vidAspect) / 2, 0);
+    } else {
+      texture.repeat.set(1, vidAspect / planeAspect);
+      texture.offset.set(0, (1 - vidAspect / planeAspect) / 2);
+    }
+    texture.needsUpdate = true;
+  }, [texture, video, ready]);
+
   // fade in over ~300ms
   useFrame((_s, dt) => {
     const m = mat.current;

@@ -340,10 +340,12 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
     return () => { alive = false; };
   }, [uq?.active, bumpers]);
 
-  // Big beats → video bumper if the clip exists, else a CSS sting card
+  // Big beats → video bumper if the clip exists, else a CSS sting card.
+  // Until the bumper manifest has loaded (null) events are left unconsumed —
+  // otherwise the show-open bumper always loses the fetch race and never plays.
   useEffect(() => {
     const ev = uq?.lastEvent;
-    if (!uq?.active || !ev || ev.id === lastEvRef.current) return;
+    if (!uq?.active || !ev || ev.id === lastEvRef.current || bumpers === null) return;
     lastEvRef.current = ev.id;
     const url = bumpers?.[ev.kind ?? ''];
     if (url) {
