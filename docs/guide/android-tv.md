@@ -80,3 +80,25 @@ You can view this guide directly on the TV inside **UQ Stage Settings → Remote
 - **Phone mics on plain HTTP LAN:** Android WebView proxies plain `http://`
   servers through a virtual `https://uqapp.local` secure context so microphone
   capture and service workers keep working.
+
+## Performance, 4K & low-RAM tuning
+
+- **1080p logical cap on 4K displays:** `TvPerformance.computeInitialScalePercent`
+  scales `3840×2160` TV panels to a crisp `1920×1080` logical WebView viewport
+  (`setInitialScale(200)`), cutting GPU fill rate by **4×** while keeping lyrics
+  and pitch bars sharp from the couch.
+- **Auto `?lite=1` on low-RAM TVs:** devices reporting
+  `ActivityManager.isLowRamDevice == true` or `memoryClass <= 192 MB` (e.g.
+  older Chromecast / Fire TV Stick Lite hardware) automatically append `?lite=1`
+  to the Stage URL to reduce heavy backdrop blurs and particles.
+- **Native chart video (Media3 / ExoPlayer plan):** `TvVideoPlayer` defines the
+  drop-in native player interface for a future Media3/ExoPlayer overlay on TVs
+  whose WebView drops frames on high-bitrate `1080p60` H.264/HEVC chart videos.
+  Keeping ExoPlayer out of the base APK preserves a small zero-dependency build
+  until device benchmarks show WebView decode dropping below `55 fps`.
+
+### Benchmark checklist (record per device)
+- Measure idle TV lobby FPS, singing-screen FPS (with pitch ribbon + lyrics +
+  video), peak PSS memory (`adb shell dumpsys meminfo uk.co.benjaminwild.ultraqueue.tv`),
+  and first-frame video decode time across 1080p and 4K TVs.
+
