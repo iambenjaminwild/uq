@@ -8,7 +8,7 @@ Card copy conventions: `  - public: …` gives a plain-language summary shown on
 
 - [ ] Stem separation + per-stem rights/licensing flow
   - internal: yes
-- [~] PR D permissions pass — `ci.yml` locked to `contents: read` (#429); remaining workflow audit still open.
+- [x] PR D permissions pass — all 11 workflows declare explicit top-level `permissions:` (`ci`, `landing`, `usdb-canary`, `android-tv-emulator` are `contents: read`; `docs` adds `pages: write`/`id-token: write`; `android`/`desktop`/`usdx-patched` use `contents: write` for release asset upload; `release` adds `actions: write` for asset dispatch; `screenshots`/`visual` use `contents: write` + `pull-requests: write`). (#429, audited v0.31.0)
   - internal: yes
 - [ ] `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets for the uq-play deploy job
   - internal: yes
@@ -233,7 +233,7 @@ editor users, not a bespoke toy.
   - internal: yes
 - [x] **iOS PWA background audio & Full-Screen Player gestures.** Bypassed WebAudio `createMediaElementSource` on iOS/iPadOS so lock-screen/background audio uses native AVPlayer with `audioSession.type = 'playback'`; upgraded artwork to `1200×1200` `<img>` with fallbacks; added swipe left/right on album art (+ arrow keys) for Next/Previous; replaced `×` with a love heart favourite toggle. **Shipped v0.26.0 (#456)**
   - public: Fixed iOS PWA lock-screen/background audio, sharper 1200px album art, swipe left/right to skip songs, and a heart button to favourite songs.
-- [~] **TV Cast receiver & mirroring polish.** Lite Mode helpers, `html.cast-lite` CSS, tests, and troubleshooting guide shipped (#488); Chromecast receiver & AirPlay sender remain.
+- [~] **TV Cast receiver & mirroring polish.** Lite Mode helpers, `html.cast-lite` CSS, troubleshooting guide (#488), and zero-dependency `tvCastSender.ts` (Presentation API, AirPlay, Remote Playback detection) shipped; full Chromecast receiver UI remains.
   - public: Easier ways to beam UQ Stage to your TV without extra cables or apps.
 - [ ] **uq-play sync & release push.** Push the prepared `sync/uq-v0.22.0-and-fixes` / `feat/relay-observability-limits-protocol` branches to `iambenjaminwild/uq-play` (requires repo write token) and add `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets.
   - internal: yes

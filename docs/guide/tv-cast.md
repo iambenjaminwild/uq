@@ -12,6 +12,13 @@ UltraQueue gives you three ways to get **UQ Stage** onto a TV without extra hard
 
 Wireless mirroring struggles with heavy backdrop blurs and glowing particles. Enabling **Cast Lite Mode** (`html.cast-lite` via `web/src/tvCast.ts`, persisted under `uq-cast-lite`) disables expensive `backdrop-filter` blurs, softens decorative glows, and shortens animations so lyrics and pitch bars stay crisp over Wi-Fi.
 
+## Sender API helpers (`web/src/tvCastSender.ts`)
+
+`detectCastCapabilities`, `buildCastReceiverUrl`, and `promptCastSession` provide zero-dependency feature detection for:
+- **Chromium Presentation API** (`PresentationRequest`, launching `/#stage?lite=1&code=XXXX`)
+- **Safari AirPlay** (`webkitShowPlaybackTargetPicker`)
+- **Remote Playback API** (`HTMLMediaElement.remote.prompt()`)
+
 ## Chromium / Chromecast tab mirroring
 
 1. Open `http://<host>:8484/#stage` in Chrome or Edge on a laptop connected to the same Wi-Fi network as the TV.
