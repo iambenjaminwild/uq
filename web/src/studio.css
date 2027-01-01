@@ -2152,6 +2152,20 @@ button.studio-crumb:hover { color: #fff; text-decoration: underline; }
   background: var(--st-elev); border: 1px solid var(--st-border-2); border-radius: 5px;
   padding: 3px 8px; color: var(--st-text); font-variant-numeric: tabular-nums;
   pointer-events: none; }
+.vtl-wrap { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.vtl-toolbar { display: flex; align-items: center; gap: 4px; padding: 3px 8px;
+  border-top: 1px solid var(--st-border); background: var(--st-panel); flex: none; }
+.vtl-tool-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 24px;
+  padding: 2px 7px; border-radius: 5px; border: 1px solid var(--st-border);
+  background: transparent; color: var(--st-text); font-size: 11px; cursor: pointer; }
+.vtl-tool-btn:hover:not(:disabled) { background: var(--st-elev); border-color: var(--st-border-2); }
+.vtl-tool-btn:disabled { opacity: .4; cursor: default; }
+.vtl-tool-btn.danger:hover:not(:disabled) { border-color: #f43f5e; color: #fda4af; }
+.vtl-tool-spacer { flex: 1; }
+.vtl-tool-hint { font-size: 10px; color: var(--st-dim); white-space: nowrap; }
+.vtl-snap-line { position: absolute; top: 0; bottom: 0; width: 1px;
+  background: #fbbf24; box-shadow: 0 0 6px rgba(251,191,36,.75);
+  pointer-events: none; z-index: 4; }
 
 /* safe-area + stage-lyric overlays on the video monitor */
 .sv-safe { position: absolute; inset: 0; pointer-events: none; z-index: 4; }

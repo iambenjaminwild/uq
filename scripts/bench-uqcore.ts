@@ -27,6 +27,9 @@ interface WasmMod {
   matchArtist: (g: string, a: string) => boolean;
   scoreAnswer: (sg: string, ag: string, t: string, a: string) => unknown;
   evalCollection: (col: unknown, ctx: unknown) => { ids: string[]; matched?: number };
+  loadLibraryIndex?: (ctx: unknown) => number;
+  evalIndexed?: (col: unknown) => { ids: string[]; matched?: number };
+  clearLibraryIndex?: () => void;
 }
 
 function lcg(seed: number): () => number {
@@ -186,6 +189,46 @@ async function main() {
     const ratio = r.wasmMs / Math.max(0.001, r.tsMs);
     const faster = r.wasmMs < r.tsMs ? `WASM (${(r.tsMs / Math.max(0.001, r.wasmMs)).toFixed(2)}×)` : `TS (${ratio.toFixed(2)}×)`;
     console.log(`| ${r.task} | ${r.tsMs.toFixed(2)} | ${r.wasmMs.toFixed(2)} | ${ratio.toFixed(2)}× | ${faster} |`);
+  }
+
+  if (wasm.loadLibraryIndex && wasm.evalIndexed) {
+    const anyCol: Collection = {
+      id: 'bench:any',
+      name: '80s or Duet',
+      kind: 'auto',
+      match: 'any',
+      rules: [
+        { field: 'decade', op: 'eq', value: '1980s' },
+        { field: 'duet', op: 'eq', value: true },
+      ],
+    };
+    const tIdx0 = performance.now();
+    const indexedCount = wasm.loadLibraryIndex(rsCtx);
+    const idxBuildMs = performance.now() - tIdx0;
+    console.log(`\n=== WASM Inverted LibraryIndex (${indexedCount.toLocaleString()} songs, build: ${idxBuildMs.toFixed(2)} ms) ===`);
+    console.log('| Collection Eval | TS (ms) | WASM Indexed (ms) | Hits | Parity | Faster |');
+    console.log('|---|---:|---:|---:|---|---|');
+    const ITERS = 20;
+    for (const [label, col] of [
+      ['auto (decade=1990s ∧ bpm>=110)', autoCol],
+      ['pack (200 entries)', packCol],
+      ['manual (500 IDs)', manualCol],
+      ['any-idx (decade=1980s ∨ duet)', anyCol],
+    ] as [string, Collection][]) {
+      const tsWarm = evalCollection(col, tsCtx);
+      const rsWarm = wasm.evalIndexed(col);
+      const rsIds = new Set(rsWarm.ids);
+      const ok = tsWarm.ids.size === rsIds.size && [...tsWarm.ids].every((id) => rsIds.has(id));
+      const tTs = performance.now();
+      for (let i = 0; i < ITERS; i++) evalCollection(col, tsCtx);
+      const tsMs = (performance.now() - tTs) / ITERS;
+      const tRs = performance.now();
+      for (let i = 0; i < ITERS; i++) wasm.evalIndexed(col);
+      const rsMs = (performance.now() - tRs) / ITERS;
+      const faster = rsMs < tsMs ? `WASM (${(tsMs / Math.max(0.001, rsMs)).toFixed(2)}×)` : `TS (${(rsMs / Math.max(0.001, tsMs)).toFixed(2)}×)`;
+      console.log(`| ${label} | ${tsMs.toFixed(2)} | ${rsMs.toFixed(2)} | ${rsWarm.ids.length} | ${ok ? 'match' : 'DIFF'} | ${faster} |`);
+    }
+    wasm.clearLibraryIndex?.();
   }
 }
 

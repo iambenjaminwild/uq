@@ -541,6 +541,7 @@ async function main() {
     for (const theme of ['dark', 'light']) {
       const mpPg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       mpPg.setDefaultTimeout(20_000);
+      await mpPg.route('https://itunes.apple.com/**', route => route.abort());
       await mpPg.addInitScript(({ t, ctx }) => {
         localStorage.setItem('usdx-theme', t);
         localStorage.setItem('usdx-guest-ok', '1');

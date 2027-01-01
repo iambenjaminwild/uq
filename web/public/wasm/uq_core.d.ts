@@ -5,7 +5,13 @@ export function buzzerPoints(elapsed_ms: number, clip_ms: number, max: number, f
 
 export function chartPoints(elapsed_ms: number): bigint;
 
+export function clearLibraryIndex(): void;
+
 export function evalCollection(col: any, ctx: any): any;
+
+export function evalIndexed(col: any): any;
+
+export function loadLibraryIndex(ctx: any): number;
 
 export function matchArtist(guess: string, artist: string): boolean;
 
@@ -21,27 +27,34 @@ export function parseUlt(txt: string, duration_s?: number | null): any;
 
 export function scoreAnswer(song_guess: string, artist_guess: string, title: string, artist: string): any;
 
+export function singPoints(accuracy_pct: number, max: number): bigint;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly buzzerPoints: (a: number, b: number, c: number, d: number) => bigint;
     readonly chartPoints: (a: number) => bigint;
-    readonly evalCollection: (a: any, b: any) => [number, number, number];
+    readonly clearLibraryIndex: () => void;
+    readonly evalCollection: (a: number, b: any, c: any) => void;
+    readonly evalIndexed: (a: number, b: any) => void;
+    readonly loadLibraryIndex: (a: number, b: any) => void;
     readonly matchArtist: (a: number, b: number, c: number, d: number) => number;
-    readonly matchRule: (a: any, b: any, c: any) => [number, number, number];
+    readonly matchRule: (a: number, b: any, c: any, d: any) => void;
     readonly matchTitle: (a: number, b: number, c: number, d: number) => number;
-    readonly normGuess: (a: number, b: number) => [number, number];
-    readonly normText: (a: number, b: number) => [number, number];
+    readonly normGuess: (a: number, b: number, c: number) => void;
+    readonly normText: (a: number, b: number, c: number) => void;
     readonly parseUlt: (a: number, b: number, c: number, d: number) => any;
     readonly scoreAnswer: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => any;
-    readonly __wbindgen_malloc: (a: number, b: number) => number;
-    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
-    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
-    readonly __wbindgen_exn_store: (a: number) => void;
-    readonly __externref_table_alloc: () => number;
+    readonly singPoints: (a: number, b: number) => bigint;
+    readonly __wbindgen_export: (a: number, b: number) => number;
+    readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_export4: (a: number) => void;
+    readonly __wbindgen_export5: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __externref_table_dealloc: (a: number) => void;
+    readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
+    readonly __wbindgen_export6: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

@@ -3,6 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
 import os from 'node:os';
+import { startMdnsAdvertiser } from './mdns.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
@@ -3861,6 +3862,7 @@ server.listen(config.port, config.host, () => {
   const port = boundPort(server.address(), config.port);
   console.log(`USDX Companion listening on http://localhost:${port}`);
   console.log(`On your LAN, open http://<this-pc-ip>:${port}`);
+  startMdnsAdvertiser({ port, name: os.hostname(), version: APP_VERSION });
   ensureCloseMissClip();
   void warmNarratorCache();
 });

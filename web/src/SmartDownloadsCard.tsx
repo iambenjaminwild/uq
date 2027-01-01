@@ -2,11 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Song } from './api';
 import {
   clearOfflineAudio,
+  evictOldestOffline,
   fmtBytes,
   getOfflineSummary,
+  getPinnedSongIds,
+  listOfflineEntries,
   loadSmartSettings,
+  removeSongAudio,
   runSmartDownloads,
   saveSmartSettings,
+  type OfflineEntry,
   type OfflineSummary,
   type SmartDownloadSettings,
 } from './offlineDownloads';
@@ -14,6 +19,8 @@ import {
 export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Song[]; favoriteIds: ReadonlySet<string> }) {
   const [settings, setSettings] = useState<SmartDownloadSettings>(loadSmartSettings);
   const [summary, setSummary] = useState<OfflineSummary | null>(null);
+  const [entries, setEntries] = useState<OfflineEntry[]>([]);
+  const [showList, setShowList] = useState(false);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; title: string } | null>(null);
@@ -22,6 +29,7 @@ export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Son
 
   const refresh = useCallback(async () => {
     setSummary(await getOfflineSummary());
+    setEntries(listOfflineEntries());
     try {
       if (navigator.storage?.persisted) setPersisted(await navigator.storage.persisted());
     } catch { /* unsupported */ }
@@ -68,9 +76,10 @@ export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Son
         (done, total, title) => setProgress({ done, total, title }),
         ac.signal,
       );
+      const evictNote = res.evicted > 0 ? ` Evicted ${res.evicted} older smart download(s).` : '';
       if (res.blockedNetwork) setNote('Waiting for Wi-Fi (Wi-Fi only is on).');
-      else if (res.skippedCap > 0) setNote(`Downloaded ${res.downloaded} song(s). Reached ${cfg.maxMB} MB limit (${res.skippedCap} skipped).`);
-      else if (res.downloaded > 0) setNote(`Downloaded ${res.downloaded} song(s) for offline listening.`);
+      else if (res.skippedCap > 0) setNote(`Downloaded ${res.downloaded} song(s). Reached ${cfg.maxMB} MB limit (${res.skippedCap} skipped).${evictNote}`);
+      else if (res.downloaded > 0) setNote(`Downloaded ${res.downloaded} song(s) for offline listening.${evictNote}`);
       else setNote('All eligible songs are already saved offline.');
     } catch (e) {
       setNote(`Download error: ${(e as Error).message}`);
@@ -79,6 +88,19 @@ export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Son
       setProgress(null);
       await refresh();
     }
+  };
+
+  const evictOldest = async () => {
+    const { evicted, freedBytes } = await evictOldestOffline(5, true);
+    setNote(evicted > 0
+      ? `Removed ${evicted} oldest unpinned song(s) (${fmtBytes(freedBytes)} freed).`
+      : 'No unpinned downloads left to evict.');
+    await refresh();
+  };
+
+  const removeOne = async (songId: string) => {
+    await removeSongAudio(songId);
+    await refresh();
   };
 
   const clearAll = async () => {
@@ -91,6 +113,10 @@ export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Son
   const capBytes = settings.maxMB * 1024 * 1024;
   const usedBytes = summary?.totalBytes ?? 0;
   const pct = capBytes > 0 ? Math.min(100, Math.round((usedBytes / capBytes) * 100)) : 0;
+  const quotaPct = summary?.quota ? Math.round(((summary.usage ?? usedBytes) / summary.quota) * 100) : 0;
+  const nearLimit = pct >= 85 || quotaPct >= 85;
+  const byId = new Map(songs.map(s => [s.id, s]));
+  const pinnedIds = new Set(getPinnedSongIds());
 
   return (
     <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border, rgba(255,255,255,0.1))' }}>
@@ -151,14 +177,19 @@ export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Son
             <span>Cap {settings.maxMB >= 1000 ? '1 GB' : `${settings.maxMB} MB`}</span>
           </div>
           <div style={{ height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
-            <div style={{ width: `${pct}%`, height: '100%', background: 'var(--accent, #c7226b)', transition: 'width 0.2s ease' }} />
+            <div style={{ width: `${pct}%`, height: '100%', background: nearLimit ? '#f59e0b' : 'var(--accent, #c7226b)', transition: 'width 0.2s ease' }} />
           </div>
           {summary.quota != null && (
             <div className="muted small" style={{ marginTop: 4 }}>
-              Device storage: {fmtBytes(summary.usage ?? usedBytes)} used of {fmtBytes(summary.quota)} quota
+              Device storage: {fmtBytes(summary.usage ?? usedBytes)} used of {fmtBytes(summary.quota)} quota ({quotaPct}%)
               {persisted !== null && (
                 <> · <strong>{persisted ? 'Persistent' : 'Best-effort'}</strong></>
               )}
+            </div>
+          )}
+          {nearLimit && (
+            <div className="small" role="status" style={{ marginTop: 6, color: '#f59e0b' }}>
+              Running low on offline space — older unpinned smart downloads rotate automatically on sync, or evict songs below.
             </div>
           )}
         </div>
@@ -191,12 +222,61 @@ export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Son
             Cancel
           </button>
         )}
-        {(summary?.count ?? 0) > 0 && !running && (
-          <button type="button" className="btn small" onClick={() => void clearAll()}>
-            Clear downloads
-          </button>
+        {entries.length > 0 && !running && (
+          <>
+            <button type="button" className="btn small" onClick={() => setShowList(v => !v)}>
+              {showList ? 'Hide songs' : `Manage (${entries.length})`}
+            </button>
+            <button type="button" className="btn small" onClick={() => void evictOldest()}>
+              Evict oldest (5)
+            </button>
+            <button type="button" className="btn small" onClick={() => void clearAll()}>
+              Clear all
+            </button>
+          </>
         )}
       </div>
+
+      {showList && entries.length > 0 && (
+        <div style={{ marginTop: 10, maxHeight: 220, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {entries.map(e => {
+            const s = byId.get(e.songId);
+            const isPinned = pinnedIds.has(e.songId);
+            return (
+              <div
+                key={e.songId}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  background: 'rgba(255,255,255,0.05)',
+                  fontSize: '0.8rem',
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {s ? `${s.title} — ${s.artist}` : e.songId}
+                  </div>
+                  <div className="muted" style={{ fontSize: '0.72rem' }}>
+                    {fmtBytes(e.bytes)} · {isPinned ? 'Pinned' : e.source === 'smart' ? 'Smart' : 'Manual'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn small"
+                  aria-label={`Remove offline copy of ${s?.title ?? e.songId}`}
+                  onClick={() => void removeOne(e.songId)}
+                >
+                  Remove
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
