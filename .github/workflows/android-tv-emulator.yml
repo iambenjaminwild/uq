@@ -53,10 +53,7 @@ jobs:
             sleep 4
             adb exec-out screencap -p > tv-setup-initial.png
             # Traverse D-pad controls (focus ring must move without crashing)
-            for key in KEYCODE_DPAD_UP KEYCODE_DPAD_UP KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN; do
-              adb shell input keyevent "$key"
-              sleep 1
-            done
+            for key in KEYCODE_DPAD_UP KEYCODE_DPAD_UP KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN; do adb shell input keyevent "$key"; sleep 1; done
             adb exec-out screencap -p > tv-setup-after-dpad.png
             # Verify process is still alive and focused
             adb shell pidof uk.co.benjaminwild.ultraqueue.tv
