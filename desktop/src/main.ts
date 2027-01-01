@@ -63,7 +63,37 @@ function lanAddress(port: number): string {
   return `http://127.0.0.1:${port}`;
 }
 
+let splashWin: BrowserWindowT | null = null;
+
+/** Branded loading window shown the moment boot starts — the library scan can
+ *  take many seconds on big or network libraries, and without this the app
+ *  looks dead between the wizard closing and the stage appearing. */
+function showSplash(): void {
+  if (splashWin) return;
+  splashWin = new BrowserWindow({
+    width: 460, height: 360, frame: false, resizable: false, center: true,
+    title: 'UQ Stage', backgroundColor: '#150920', alwaysOnTop: false,
+    skipTaskbar: true,
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  splashWin.removeMenu();
+  const page = `<!doctype html><html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(120% 120% at 50% 20%,#2b1245 0%,#150920 70%);font-family:system-ui,sans-serif;color:#fff;user-select:none;cursor:default">
+  <div style="font-size:44px;font-weight:900;letter-spacing:-.02em;font-style:italic">UQ <span style="background:linear-gradient(100deg,#ed29b5,#a900e8);-webkit-background-clip:text;background-clip:text;color:transparent">STAGE</span></div>
+  <div style="margin-top:26px;width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:#ed29b5;animation:uqspin 1s linear infinite"></div>
+  <div style="margin-top:20px;font-size:13px;color:rgba(255,255,255,.6);letter-spacing:.08em;text-transform:uppercase">Raising the curtain&hellip;</div>
+  <style>@keyframes uqspin{to{transform:rotate(360deg)}}</style>
+</body></html>`;
+  void splashWin.loadURL(`data:text/html,${encodeURIComponent(page)}`);
+  splashWin.on('closed', () => { splashWin = null; });
+}
+
+function closeSplash(): void {
+  if (splashWin && !splashWin.isDestroyed()) splashWin.close();
+  splashWin = null;
+}
+
 async function boot(): Promise<void> {
+  showSplash();
   try {
     const s = store.get();
     const env = buildServerEnv(paths(), {
@@ -76,11 +106,12 @@ async function boot(): Promise<void> {
     });
     server = await startServer(paths().serverEntry, env, logger, err => {
       logger.log('main', `server error: ${err}`);
-      if (!quitting) showError(err);
+      if (!quitting) { closeSplash(); showError(err); }
     });
     createMainWindow();
     startSleepBlocker();
   } catch (e) {
+    closeSplash();
     showError(e instanceof Error ? e.message : String(e));
   }
 }
@@ -96,6 +127,7 @@ function createMainWindow(): void {
     height: bounds?.height ?? 800,
     x: bounds?.x,
     y: bounds?.y,
+    show: false,
     title: 'UQ Stage',
     autoHideMenuBar: true,
     webPreferences: {
@@ -133,30 +165,75 @@ function createMainWindow(): void {
   }
   windowHandoff = false;
   void win.loadURL(`${server.baseUrl}/#stage`);
+  revealWhenStageReady(win);
 }
 
+/** Poll the page until the stage TV root is in the DOM, then reveal the window
+ *  and drop the splash. Without this the companion app's own loading shell
+ *  (UQ-branded) flashes for a moment before client-side routing switches to
+ *  the stage — wrong branding for a standalone stage appliance. The timeout
+ *  fails open: better a flash than a hidden window forever. */
+function revealWhenStageReady(w: BrowserWindowT): void {
+  const deadline = Date.now() + 25_000;
+  const probe = async (): Promise<void> => {
+    if (!win || w.isDestroyed()) return;
+    try {
+      const ready = await w.webContents.executeJavaScript(
+        "!!document.querySelector('.stage-tv-root, .stage-root, [class*=\"stage-coll-screen\"]')", true);
+      if (ready === true || Date.now() > deadline) {
+        closeSplash();
+        if (!w.isVisible()) w.show();
+        if (store.get().windowFullscreen !== false && !w.isFullScreen()) w.setFullScreen(true);
+        return;
+      }
+    } catch { /* page mid-navigation — keep polling */ }
+    if (Date.now() > deadline) {
+      closeSplash();
+      if (!w.isVisible()) w.show();
+      if (store.get().windowFullscreen !== false && !w.isFullScreen()) w.setFullScreen(true);
+      return;
+    }
+    setTimeout(() => { void probe(); }, 250);
+  };
+  setTimeout(() => { void probe(); }, 400);
+}
+
+let errorWin: BrowserWindowT | null = null;
+let lastBootError = 'Unknown startup error';
+
 function showError(message: string): void {
-  const w = new BrowserWindow({
-    width: 640, height: 480, title: 'UQ Stage — startup problem',
+  lastBootError = message;
+  closeSplash();
+  if (errorWin && !errorWin.isDestroyed()) { errorWin.close(); }
+  errorWin = new BrowserWindow({
+    width: 640, height: 520, title: 'UQ Stage — startup problem',
+    backgroundColor: '#150920',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true, sandbox: true, nodeIntegration: false,
     },
   });
-  w.removeMenu();
+  errorWin.removeMenu();
+  errorWin.on('closed', () => { errorWin = null; });
   const url = `data:text/html,${encodeURIComponent(errorPage(message))}`;
-  void w.loadURL(url);
+  void errorWin.loadURL(url);
 }
 
 function errorPage(message: string): string {
-  return `<!doctype html><html><body style="font-family:sans-serif;background:#1a1025;color:#eee;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0">
-  <h2>UQ Stage could not start</h2>
-  <p style="max-width:480px;color:#c99">${message.replace(/</g, '&lt;')}</p>
-  <p style="max-width:480px">Check that a songs folder is configured and no other instance is running.</p>
-  <div>
-    <button onclick="uqStage.copyLogs()">Copy logs</button>
-    <button onclick="uqStage.openLogs()">Open logs folder</button>
-    <button onclick="uqStage.restartServer()">Retry</button>
+  const esc = message.replace(/</g, '&lt;');
+  return `<!doctype html><html><body style="font-family:system-ui,sans-serif;background:radial-gradient(120% 120% at 50% 0%,#2b1245 0%,#150920 70%);color:#eee;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;box-sizing:border-box">
+  <div style="font-size:28px;font-weight:900;font-style:italic">UQ <span style="color:#ed29b5">STAGE</span></div>
+  <h2 style="margin:18px 0 6px">UQ Stage could not start</h2>
+  <p style="max-width:480px;color:#d9a9a9;text-align:center">${esc}</p>
+  <p style="max-width:480px;color:rgba(255,255,255,.65);text-align:center;font-size:13.5px">If your songs live on a network drive or server, make sure it is connected — or change the setup to point somewhere else. You can also skip the folder for now and add songs later.</p>
+  <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;justify-content:center">
+    <button style="padding:11px 20px;border:0;border-radius:10px;font-weight:800;font-size:13px;cursor:pointer;background:linear-gradient(110deg,#ed29b5,#a900e8);color:#fff" onclick="uqStage.reconfigure()">Change setup&hellip;</button>
+    <button style="padding:11px 20px;border:1px solid rgba(255,255,255,.25);border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;background:transparent;color:#fff" onclick="uqStage.restartServer()">Retry</button>
+    <button style="padding:11px 20px;border:1px solid rgba(255,255,255,.25);border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;background:transparent;color:rgba(255,255,255,.7)" onclick="uqStage.quitApp()">Quit</button>
+  </div>
+  <div style="display:flex;gap:14px;margin-top:22px;font-size:12.5px">
+    <a href="#" style="color:rgba(255,255,255,.55)" onclick="event.preventDefault();uqStage.copyLogs()">Copy logs</a>
+    <a href="#" style="color:rgba(255,255,255,.55)" onclick="event.preventDefault();uqStage.openLogs()">Open logs folder</a>
   </div></body></html>`;
 }
 
@@ -289,6 +366,15 @@ function startIpc(): void {
   ipcMain.handle('server:copy-join-link', copyJoinLink);
   ipcMain.handle('server:restart', async () => { await restartServer(); });
   ipcMain.handle('app:quit', () => app.quit());
+  ipcMain.handle('app:reconfigure', async () => {
+    if (errorWin && !errorWin.isDestroyed()) errorWin.close();
+    store.update({ firstRunDone: false });
+    await runWizard();
+    // Wizard closed without finishing — the app has no windows left and no
+    // way forward, so bring back the error screen with its actions.
+    if (!store.get().firstRunDone) { showError(lastBootError); return; }
+    await restartServer();
+  });
   ipcMain.handle('logs:copy', () => { clipboard.writeText(logger.tail()); });
   ipcMain.handle('diagnostics:copy', async () => { clipboard.writeText(await buildDiagnostics()); });
   ipcMain.handle('shell:open-data', () => shell.openPath(paths().userData));
