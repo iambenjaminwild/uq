@@ -87,6 +87,7 @@
 .bi-shop::before { content: "\f543"; }
 .bi-soundwave::before { content: "\f57c"; }
 .bi-speaker::before { content: "\f57e"; }
+.bi-star-fill::before { content: "\f586"; }
 .bi-stars::before { content: "\f589"; }
 .bi-sun-fill::before { content: "\f5a1"; }
 .bi-tag-fill::before { content: "\f5af"; }
