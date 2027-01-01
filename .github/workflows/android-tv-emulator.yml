@@ -48,9 +48,7 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           script: |
-            set -euo pipefail
-            APK=android/app/build/outputs/apk/tv/debug/app-tv-debug.apk
-            adb install -r "$APK"
+            adb install -r android/app/build/outputs/apk/tv/debug/app-tv-debug.apk
             adb shell am start -n uk.co.benjaminwild.ultraqueue.tv/uk.co.benjaminwild.ultraqueue.MainActivity
             sleep 4
             adb exec-out screencap -p > tv-setup-initial.png
