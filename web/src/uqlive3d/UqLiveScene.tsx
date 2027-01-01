@@ -113,7 +113,7 @@ export default function UqLiveScene({ uq, bumperSrc, onBumperDone }: {
       </Environment>
 
       {GLB_PROBE ? <GlbProbe which={GLB_PROBE} /> : <>
-        <StudioSet uq={uq} />
+        <StudioSet uq={uq} bumper={!!bumperSrc} />
         <HeroSlot uq={uq} />
         <Podiums uq={uq}
           videoIds={portraitVideoIds(uq.contestants, specFor(TIER).videos - 2)}

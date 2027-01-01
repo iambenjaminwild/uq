@@ -9679,6 +9679,7 @@ html.a11y-contrast .stage-mo-label span {
   background: rgba(255,255,255,.12); color: #fff; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
 }
+.uqlive-host-btn.armed { background: rgba(239,68,68,.85); border-color: #ef4444; animation: uqEndPulse 0.7s ease-in-out infinite alternate; }
 
 /* jukebox menu card — right column, row 3 (under the Hall-of-Fame panel) */
 .stage-menu-card.jukebox {
@@ -9695,7 +9696,7 @@ html.a11y-contrast .stage-mo-label span {
 .uqlive-root.gl-true .uqlive-ticker,
 .uqlive-root.gl-true .uqlive-paused,
 .uqlive-root.gl-true .uqlive-sting,
-.uqlive-root.gl-true .uqlive-bumper { position: relative; z-index: 5; }
+.uqlive-root.gl-true .uqlive-bumper { z-index: 5; }
 .uqlive-scene-load {
   position: absolute; inset: 0; z-index: 2; display: grid; place-items: center;
   align-content: center; gap: 12px; color: #a78bfa; font-weight: 700; font-size: 15px;

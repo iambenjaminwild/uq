@@ -126,7 +126,7 @@ const LIGHT_STATES: Record<string, { rig: string; spot: string }> = {
   ended:          { rig: '#475569', spot: '#94a3b8' },
 };
 
-export default function StudioSet({ uq }: { uq: UqLiveState }) {
+export default function StudioSet({ uq, bumper }: { uq: UqLiveState; bumper?: boolean }) {
   const wallTex = useLedWallTexture();
   const rigRef = useRef<THREE.PointLight>(null);
   const beams = useRef<THREE.Group>(null);
@@ -184,16 +184,16 @@ export default function StudioSet({ uq }: { uq: UqLiveState }) {
           <meshStandardMaterial map={wallTex} emissiveMap={wallTex} emissive="#ffffff" emissiveIntensity={0.9} />
         </mesh>
       ))}
-      <Text position={[0, 3.6, -8.3]} fontSize={1.5} fontWeight={900} color={GOLD}
+      {!bumper && <Text position={[0, 3.6, -8.3]} fontSize={1.5} fontWeight={900} color={GOLD}
         anchorX="center" anchorY="middle" outlineWidth={0.06} outlineColor="#3b2a00"
         letterSpacing={0.06}>
         {'UQ LIVE!'}
-      </Text>
+      </Text>}
       {/* neon sign above the wall + marquee bulbs */}
-      <Text position={[0, 5.5, -8.35]} fontSize={1.1} fontWeight={900} color="#fff7cc"
+      {!bumper && <Text position={[0, 5.5, -8.35]} fontSize={1.1} fontWeight={900} color="#fff7cc"
         anchorX="center" anchorY="middle" letterSpacing={0.1}>
         {'UQ LIVE!'}
-      </Text>
+      </Text>}
       <BulbStrip positions={signBulbs} />
 
       {/* bulb-lined side columns */}
