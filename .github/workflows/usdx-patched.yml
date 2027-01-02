@@ -25,12 +25,12 @@ jobs:
       FPC_SHA256: 8c255390544b051388b577eb61c6191a04883264afe0e3369b3600a56daf7bde
     steps:
       - name: Checkout UQ (for patch)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: uq
 
       - name: Checkout UltraStar Deluxe ${{ env.USDX_VERSION }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: UltraStar-Deluxe/USDX
           ref: ${{ env.USDX_VERSION }}
@@ -147,12 +147,12 @@ jobs:
       DEPLOYMENT_TARGET_X86_64: "10.15"
     steps:
       - name: Checkout UQ (for patch)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: uq
 
       - name: Checkout UltraStar Deluxe ${{ env.USDX_VERSION }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: UltraStar-Deluxe/USDX
           ref: ${{ env.USDX_VERSION }}
@@ -241,12 +241,12 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout UQ (for patch)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: uq
 
       - name: Checkout UltraStar Deluxe ${{ env.USDX_VERSION }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: UltraStar-Deluxe/USDX
           ref: ${{ env.USDX_VERSION }}
